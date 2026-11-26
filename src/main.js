@@ -1,0 +1,507 @@
+import './style.css';
+import * as THREE from 'three';
+import { U } from './engine/uniforms.js';
+import { COLOR_KEYS } from './engine/uniforms.js';
+import { createClock } from './engine/clock.js';
+import {
+  newMood, copyMood, lerpMood, preset, moodAt, shotAt, whispersAt, currentMoodName,
+  getUserScore, setUserScore,
+} from './engine/score.js';
+import { TRACKS, VIDEO_ID, ALBUM_END, trackAt } from './data/tracks.js';
+import { SHOTS } from './data/shots.js';
+import { COMPASS, BASE } from './data/moods.js';
+import { createSky } from './scene/sky.js';
+import { createOcean, waveHeightAt } from './scene/ocean.js';
+import { createLand } from './scene/land.js';
+import { createWeather } from './scene/weather.js';
+import { createLights } from './scene/lights.js';
+import { createPhotos } from './scene/photos.js';
+import { createRays } from './scene/rays.js';
+import { createPost } from './post/post.js';
+import { createAudio } from './audio/audio.js';
+import { createUI, loadLights } from './ui/ui.js';
+
+const params = new URLSearchParams(location.search);
+const lowPower = params.get('quality') === 'low' || (params.get('quality') !== 'high' && (matchMedia('(pointer: coarse)').matches || innerWidth < 700));
+const PR = Math.min(devicePixelRatio || 1, lowPower ? 1 : 1.5);
+
+// ---------------------------------------------------------------- renderer & scene
+const canvas = document.getElementById('gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('capture') });
+renderer.setPixelRatio(PR);
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.NoToneMapping;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.5, 12000);
+
+const sky = createSky();
+const ocean = createOcean();
+const land = createLand();
+const weather = createWeather(PR);
+const lights = createLights(PR);
+const photos = createPhotos();
+const rays = createRays();
+scene.add(sky, ocean, land, weather.group, lights.group, photos.mesh, rays.group);
+
+const post = createPost(renderer, scene, camera, { lowPower });
+post.setSize(innerWidth, innerHeight, PR);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  post.setSize(innerWidth, innerHeight, PR);
+});
+
+// ---------------------------------------------------------------- state
+const audio = createAudio();
+let phase = 'intro'; // intro | journey | end
+let free = false; // the Moods compass is driving the sea
+let compass = null;
+let resumeAfterFree = false;
+let generatedSound = true;
+let snap = true;
+let journeyAge = 0;
+
+const mood = newMood();
+const target = newMood();
+const tmpMood = newMood();
+const shot = { pos: new THREE.Vector3(), target: new THREE.Vector3(), fov: 42 };
+const shotTarget = { pos: new THREE.Vector3(), target: new THREE.Vector3(), fov: 42 };
+const camTarget = new THREE.Vector3();
+
+const clock = createClock({
+  videoId: VIDEO_ID,
+  mountId: 'yt',
+  onEnded: () => endJourney(),
+  onFallback: () => {
+    ui.toast('The recording could not be reached. The journey continues with a generated sea.', 5200);
+    ui.showYT(false);
+    if (generatedSound) audio.setSea(true);
+  },
+});
+
+// ---------------------------------------------------------------- UI
+const ui = createUI({
+  onSeek: (s) => {
+    clock.seek(s);
+    snap = true;
+    if (phase === 'end' && s < ALBUM_END - 1) restartFromEnd(false);
+  },
+  onToggle: () => clock.toggle(),
+  getTime: () => clock.time,
+  getScore: getUserScore,
+  setScore: (s) => setUserScore(s),
+  currentMood: () => currentMoodName(clock.time),
+  onPanel: (name, was) => {
+    if (name === 'moods') {
+      free = true;
+      resumeAfterFree = clock.playing;
+      clock.pause();
+    } else if (free && name !== 'moods') {
+      free = false;
+      compass = null;
+      if (resumeAfterFree && phase === 'journey') clock.play();
+    }
+  },
+  onCompass: (c) => (compass = c),
+  onRelease: () => {
+    const p = camera.position;
+    addRipple(p.x + (Math.random() - 0.5) * 20, p.z - 40, 1.4);
+    if (generatedSound) [0.3, 0.45, 0.6].forEach((h, i) => setTimeout(() => audio.pluck(h, 0.5), i * 260));
+  },
+  onAgain: () => restartFromEnd(true),
+  onSound: () => {
+    generatedSound = !generatedSound;
+    audio.setMuted(!generatedSound);
+    if (clock.mode === 'drift' && phase !== 'intro') audio.setSea(generatedSound);
+    ui.setSoundButton(generatedSound);
+    ui.toast(generatedSound ? 'Generated sea & harp: on' : 'Generated sea & harp: off');
+  },
+  onFull: () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen?.();
+  },
+});
+
+function begin(withAlbum, fromT = 0) {
+  audio.unlock();
+  phase = 'journey';
+  journeyAge = 0;
+  document.getElementById('intro').classList.add('gone');
+  ui.showHud(true);
+  if (withAlbum) {
+    ui.showYT(true);
+    clock.startAlbum(fromT);
+  } else {
+    clock.startDrift(fromT);
+    if (generatedSound) audio.setSea(true);
+  }
+  ui.wake();
+}
+
+function endJourney() {
+  if (phase !== 'journey') return;
+  phase = 'end';
+  ui.showEnd(true);
+  ui.showHud(false);
+  ui.setTitle(null);
+  ui.setWhisper(null);
+}
+
+function restartFromEnd(play) {
+  phase = 'journey';
+  journeyAge = 0;
+  ui.showEnd(false);
+  ui.showHud(true);
+  if (play) {
+    clock.seek(0);
+    clock.play();
+  }
+  snap = true;
+}
+
+document.getElementById('btn-album').addEventListener('click', () => begin(true));
+document.getElementById('btn-drift').addEventListener('click', () => begin(false));
+
+// keyboard
+addEventListener('keydown', (e) => {
+  if (e.target.closest && e.target.closest('textarea, input')) return;
+  if (phase === 'intro') return;
+  const k = e.key.toLowerCase();
+  if (k === ' ') {
+    e.preventDefault();
+    clock.toggle();
+  } else if (k === 'arrowright') {
+    clock.seek(clock.time + 10);
+    snap = true;
+  } else if (k === 'arrowleft') {
+    clock.seek(clock.time - 10);
+    snap = true;
+  } else if (k === 'm') ui.panel === 'moods' ? ui.closePanel() : ui.openPanel('moods');
+  else if (k === 's') ui.panel === 'score' ? ui.closePanel() : ui.openPanel('score');
+  else if (k === 'a') ui.panel === 'about' ? ui.closePanel() : ui.openPanel('about');
+  else if (k === 'escape') ui.closePanel();
+  else if (k === 'f') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
+  else if (/^[1-8]$/.test(k)) {
+    clock.seek(TRACKS[Number(k) - 1].start);
+    snap = true;
+  }
+});
+
+// ---------------------------------------------------------------- ripples (harp notes on the water)
+let ripIdx = 0;
+function addRipple(x, z, strength = 1) {
+  U.uRipples.value[ripIdx].set(x, z, U.uTime.value, strength);
+  ripIdx = (ripIdx + 1) % U.uRipples.value.length;
+}
+
+const raycaster = new THREE.Raycaster();
+const waterPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+let pointerHeld = false;
+canvas.addEventListener('pointerdown', (e) => {
+  pointerHeld = true;
+  if (phase === 'intro') return;
+  const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  const hit = new THREE.Vector3();
+  if (U.uUnderwater.value < 0.5 && raycaster.ray.intersectPlane(waterPlane, hit) && hit.distanceTo(camera.position) < 1800) {
+    addRipple(hit.x, hit.z, 1.2);
+  }
+  if (generatedSound) audio.pluck(1 - e.clientY / innerHeight, clock.mode === 'album' ? 0.35 : 0.7);
+});
+['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => addEventListener(ev, () => (pointerHeld = false)));
+
+// ---------------------------------------------------------------- "Tayutai": the light you try to keep
+const hold = { state: 'idle', dist: 18, alpha: 0, age: 0 };
+const fwd = new THREE.Vector3();
+function updateHold(t, dt) {
+  const tr = TRACKS[4];
+  const local = t - tr.start;
+  const inWindow = !free && phase === 'journey' && local >= tr.hold.start && local < tr.hold.end;
+  if (local < tr.hold.start - 2 || t >= tr.end + 5) {
+    hold.state = 'idle';
+    hold.dist = 18;
+    hold.age = 0;
+  }
+  if (hold.state === 'idle' && inWindow) hold.state = 'present';
+  if (hold.state === 'present' && local >= tr.hold.end) hold.state = 'leaving';
+
+  let hintText = null;
+  if (hold.state === 'present') {
+    hold.age += dt;
+    if (pointerHeld) hold.dist += (16 - hold.dist) * Math.min(1, dt * 0.8);
+    else hold.dist += dt * (0.5 + hold.age * 0.012);
+    if (hold.dist > 150) {
+      hold.state = 'gone';
+      if (generatedSound) audio.pluck(0.15, 0.4);
+    }
+    if (hold.age > 4 && hold.dist < 140) hintText = pointerHeld ? 'Keep holding' : 'Hold to keep it close';
+  }
+  if (hold.state === 'leaving') {
+    hold.dist += dt * (2 + hold.dist * 0.02);
+    hintText = local < tr.hold.end + 8 ? '…and let it go' : null;
+    if (hold.dist > 220) hold.state = 'gone';
+  }
+  const visible = hold.state === 'present' || hold.state === 'leaving';
+  hold.alpha += ((visible ? 1 : 0) - hold.alpha) * Math.min(1, dt * (visible ? 0.6 : 1.5));
+  camera.getWorldDirection(fwd);
+  fwd.y = 0;
+  fwd.normalize();
+  lights.heldPos.value.set(camera.position.x + fwd.x * hold.dist, 0.7, camera.position.z + fwd.z * hold.dist);
+  lights.heldA.value = hold.alpha * (pointerHeld && hold.state === 'present' ? 1.6 : 1.1);
+  return hintText;
+}
+
+// ---------------------------------------------------------------- mood -> uniforms
+function applyMood(m) {
+  for (const k of COLOR_KEYS) U['u' + k[0].toUpperCase() + k.slice(1)].value.copy(m[k]);
+  const el = THREE.MathUtils.degToRad(m.moonElev);
+  const az = THREE.MathUtils.degToRad(m.moonAzim);
+  U.uMoonDir.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
+  U.uMoonSize.value = m.moonSize;
+  U.uMoonVisible.value = m.moonVisible;
+  U.uCloudCover.value = m.cloudCover;
+  U.uCloudDark.value = m.cloudDark;
+  U.uCloudBreak.value = m.cloudBreak;
+  U.uStars.value = m.stars;
+  U.uGlitter.value = m.glitter;
+  U.uGlitterWidth.value = m.glitterWidth;
+  U.uWaveHeight.value = m.waveHeight;
+  U.uChop.value = m.chop;
+  U.uTremble.value = m.tremble;
+  U.uWind.value = m.wind;
+  U.uRain.value = m.rain;
+  U.uSnow.value = m.snow;
+  U.uRays.value = m.rays;
+  U.uPines.value = m.pines;
+  U.uFigure.value = m.figure;
+  U.uFogDensity.value = m.fogDensity;
+}
+
+// compass blend
+function compassMood(out) {
+  copyMood(out, preset('cover'));
+  if (!compass) return out;
+  // weighted sum, built incrementally as a chain of lerps
+  let acc = compass.centre;
+  COMPASS.forEach((c, i) => {
+    const w = compass.weights[i];
+    if (w <= 0) return;
+    acc += w;
+    lerpMood(out, copyMood(tmpMood, out), preset(c.preset), w / acc);
+  });
+  return out;
+}
+function compassShot(out) {
+  out.pos.set(...SHOTS.cover.pos);
+  out.target.set(...SHOTS.cover.target);
+  out.fov = SHOTS.cover.fov;
+  if (!compass) return out;
+  let acc = compass.centre;
+  const a = new THREE.Vector3(), b = new THREE.Vector3();
+  COMPASS.forEach((c, i) => {
+    const w = compass.weights[i];
+    acc += w;
+    const f = w / acc;
+    const s = SHOTS[c.shot];
+    out.pos.lerp(a.set(...s.pos), f);
+    out.target.lerp(b.set(...s.target), f);
+    out.fov += (s.fov - out.fov) * f;
+  });
+  return out;
+}
+
+// ---------------------------------------------------------------- debug / capture params
+const forced = {
+  t: params.has('t') ? Number(params.get('t')) : null,
+  mood: params.get('mood'),
+  shot: params.get('shot'),
+};
+if (params.get('ui') === '0') document.body.classList.add('no-ui');
+if (forced.t !== null) {
+  document.getElementById('intro').classList.add('gone');
+  phase = 'journey';
+  journeyAge = 99;
+  clock.startDrift(forced.t);
+  if (params.has('still')) clock.pause();
+  if (params.get('ui') !== '0') ui.showHud(true);
+}
+
+// ---------------------------------------------------------------- loop
+let last = performance.now();
+let elapsed = 0;
+let wasUnder = false;
+let splash = 0;
+let noteTimer = 0;
+let firstFrame = true;
+const lightsTexts = () => loadLights().map((l) => l.text);
+
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  elapsed += dt;
+  const t = phase === 'intro' ? 0 : clock.update(dt, elapsed);
+  journeyAge += dt;
+
+  // --- what the sea should feel like
+  if (phase === 'intro') {
+    copyMood(target, preset('cover'));
+    target.glitter = 1.1;
+    target.vignette = 0.8;
+    shotAt(0, shotTarget);
+    shotTarget.pos.set(...SHOTS.cover.pos);
+    shotTarget.target.set(...SHOTS.cover.target);
+  } else if (free) {
+    compassMood(target);
+    compassShot(shotTarget);
+  } else if (phase === 'end') {
+    moodAt(ALBUM_END - 0.1, target);
+    shotAt(ALBUM_END - 0.1, shotTarget);
+  } else {
+    moodAt(t, target);
+    shotAt(t, shotTarget);
+  }
+  if (forced.mood) copyMood(target, preset(forced.mood));
+  if (forced.shot && SHOTS[forced.shot]) {
+    shotTarget.pos.set(...SHOTS[forced.shot].pos);
+    shotTarget.target.set(...SHOTS[forced.shot].target);
+    shotTarget.fov = SHOTS[forced.shot].fov;
+  }
+
+  // smoothing (snap after seeks)
+  const km = snap ? 1 : 1 - Math.exp(-dt * (free ? 1.6 : 2.5));
+  const kc = snap ? 1 : 1 - Math.exp(-dt * (free ? 0.9 : 2.0));
+  lerpMood(mood, copyMood(tmpMood, mood), target, km);
+  shot.pos.lerp(shotTarget.pos, kc);
+  shot.target.lerp(shotTarget.target, kc);
+  shot.fov += (shotTarget.fov - shot.fov) * kc;
+  snap = false;
+
+  // --- camera, with a slow breathing drift
+  const drift = 1 + mood.waveHeight * 0.4;
+  camera.position.copy(shot.pos);
+  camera.position.x += Math.sin(elapsed * 0.071) * 1.4 * drift;
+  camera.position.y += Math.sin(elapsed * 0.113) * 0.5 * drift;
+  camera.position.z += Math.cos(elapsed * 0.053) * 1.2 * drift;
+  if (shot.pos.y > 0.6) {
+    const surf = waveHeightAt(camera.position.x, camera.position.z);
+    const minY = surf + 1.1;
+    if (camera.position.y < minY) camera.position.y += (minY - camera.position.y) * 0.85;
+  }
+  camTarget.copy(shot.target);
+  camTarget.y += Math.sin(elapsed * 0.09) * 1.5;
+  camera.lookAt(camTarget);
+  if (Math.abs(camera.fov - shot.fov) > 0.01) {
+    camera.fov = shot.fov;
+    camera.updateProjectionMatrix();
+  }
+  sky.position.copy(camera.position);
+
+  const under = camera.position.y < 0;
+  if (under !== wasUnder && phase !== 'intro') splash = 1;
+  wasUnder = under;
+  splash = Math.max(0, splash - dt * 1.1);
+  U.uUnderwater.value = under ? 1 : 0;
+  U.uDepth.value = Math.max(0, -camera.position.y);
+
+  // --- uniforms
+  U.uTime.value = elapsed;
+  U.uWaveTime.value += dt * mood.waveSpeed;
+  U.uCloudTime.value += dt * mood.cloudSpeed;
+  applyMood(mood);
+  camera.getWorldDirection(fwd);
+  U.uTrembleCenter.value.set(camera.position.x + fwd.x * 55, camera.position.z + fwd.z * 55);
+
+  weather.update(camera, mood);
+  lights.update(camera, mood, dt);
+  photos.update(camera, mood);
+  rays.update(camera, mood);
+
+  // --- automatic harp rings & generated harp
+  if (phase !== 'intro' && !under) {
+    const rate = mood.ripples * 0.42;
+    if (Math.random() < rate * dt) {
+      const d = 30 + Math.random() * 220;
+      const side = (Math.random() - 0.5) * (40 + d * 0.5);
+      addRipple(camera.position.x + fwd.x * d - fwd.z * side, camera.position.z + fwd.z * d + fwd.x * side, 0.5 + Math.random() * 0.6);
+    }
+  }
+  if (phase === 'journey' && clock.mode === 'drift' && clock.playing && generatedSound && !free) {
+    noteTimer -= dt;
+    if (noteTimer <= 0) {
+      const busy = 0.1 + mood.ripples * 0.45 + mood.sparks * 0.3 + mood.fireflies * 0.3 + mood.falling * 1.2 + mood.flute * 0.2;
+      noteTimer = (0.6 + Math.random() * 2.4) / busy;
+      const bright = Math.min(1, mood.glitter / 1.6) * (1 - mood.rain * 0.4);
+      audio.pluck(Math.random() * (0.25 + 0.6 * bright) + (mood.falling > 0.5 ? 0.3 : 0), 0.35 + Math.random() * 0.3);
+      if (mood.ripples > 0.05 && !under) addRipple(camera.position.x + fwd.x * 60 + (Math.random() - 0.5) * 60, camera.position.z + fwd.z * 60, 0.8);
+    }
+  }
+
+  // --- the light you try to keep (Tayutai)
+  const holdHint = phase === 'journey' ? updateHold(t, dt) : null;
+
+  // --- cover frame
+  let coverVis = 0;
+  let coverOpen = 1;
+  if (phase === 'journey' && !free) {
+    const closeStart = ALBUM_END - 22;
+    if (t < 24) {
+      coverVis = Math.min(1, journeyAge / 1.2);
+      coverOpen = Math.max(0, Math.min(1, (t - 12) / 11));
+    } else if (t > closeStart) {
+      coverVis = 1;
+      coverOpen = 1 - Math.max(0, Math.min(1, (t - closeStart) / 13));
+    }
+  } else if (phase === 'end') {
+    coverVis = 1;
+    coverOpen = 0;
+  }
+  ui.setCover(coverVis, coverOpen);
+
+  // --- text
+  if (phase === 'journey' && !free) {
+    const tr = trackAt(t);
+    const local = t - tr.start;
+    const showTitle = tr.n === 1 ? t > 27 && t < 50 : local > 2.5 && local < 21;
+    ui.setTitle(showTitle ? tr : null);
+    let w = whispersAt(t).find((x) => t >= x.t && t <= x.t + x.hold);
+    let text = w ? w.text : null;
+    if (!text && tr.n === 8 && local > 250 && local < ALBUM_END - tr.start - 24) {
+      const lt = lightsTexts();
+      if (lt.length) {
+        const i = Math.floor((local - 250) / 9);
+        if ((local - 250) % 9 < 7.5) text = `“${lt[i % lt.length]}”`;
+      }
+    }
+    ui.setWhisper(text);
+    ui.setHint(holdHint);
+    ui.setTime(t, clock.playing);
+  } else {
+    ui.setTitle(null);
+    ui.setWhisper(null);
+    ui.setHint(null);
+    if (phase === 'journey') ui.setTime(t, clock.playing);
+  }
+
+  post.apply(mood, { time: elapsed, fade: phase === 'intro' ? 0.35 : 0, splash, underwater: under ? 1 : 0 });
+  post.render();
+
+  if (firstFrame) {
+    firstFrame = false;
+    const l = document.getElementById('loading');
+    if (l) l.textContent = '';
+    document.body.classList.add('ready');
+  }
+  requestAnimationFrame(frame);
+}
+
+// score panel live refresh
+setInterval(() => ui.refreshScore(), 2500);
+
+// Expose a tiny hook for debugging in the console
+window.__tide = { clock, U, mood, camera, seek: (s) => (clock.seek(s), (snap = true)) };
+
+ui.setSoundButton(generatedSound);
+requestAnimationFrame(frame);

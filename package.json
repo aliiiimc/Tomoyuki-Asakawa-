@@ -1,0 +1,26 @@
+{
+  "name": "endless-tide",
+  "version": "1.0.0",
+  "description": "A tribute to Tomoyuki Asakawa — Endless Tide (1993)",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aliiiimc/Tomoyuki-Asakawa-.git"
+  },
+  "bugs": {
+    "url": "https://github.com/aliiiimc/Tomoyuki-Asakawa-/issues"
+  },
+  "homepage": "https://github.com/aliiiimc/Tomoyuki-Asakawa-#readme",
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "vite": "^5.4.11"
+  },
+  "private": true,
+  "type": "module"
+}

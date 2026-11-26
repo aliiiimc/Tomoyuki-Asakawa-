@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Endless Tide</title>
+    <meta name="description" content="A tribute to Tomoyuki Asakawa's Endless Tide (ゆくえなき夜に, 1993): eight pieces, one night on a dark sea." />
+    <meta name="theme-color" content="#06090a" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23f3f1ea'/%3E%3Crect x='8' y='10' width='48' height='30' fill='%23122019'/%3E%3Crect x='14' y='22' width='38' height='2' fill='%23d8d4c2'/%3E%3Cpath d='M8 40 L56 26 L56 40Z' fill='%23050807'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400&family=Shippori+Mincho:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <canvas id="gl" aria-label="A night sea, rendered live"></canvas>
+
+    <!-- the cover: a white card with a window onto the living scene -->
+    <div id="void" aria-hidden="true"></div>
+    <div id="mat" aria-hidden="true"></div>
+    <div id="cover-text" aria-hidden="true">
+      <div class="series"><span>A tribute in eight pieces</span><span>Endless Tide, 1993</span></div>
+      <div class="title">ENDLESS TIDE</div>
+      <div class="artist">TOMOYUKI ASAKAWA</div>
+      <div class="jp" lang="ja">ゆくえなき夜に</div>
+    </div>
+
+    <section id="intro">
+      <div class="intro-inner">
+        <p class="kicker">A tribute to Tomoyuki Asakawa · <span lang="ja">朝川朋之</span></p>
+        <h1>Endless Tide</h1>
+        <p class="jp" lang="ja">ゆくえなき夜に</p>
+        <p class="desc">Eight pieces. One night on a dark sea.<br />Forty-three minutes, from the first wave to the last.</p>
+        <div class="choices">
+          <button id="btn-album" class="primary">Listen with the album</button>
+          <button id="btn-drift">Drift without music</button>
+        </div>
+        <p class="note">Headphones, darkness, and a little time.</p>
+        <p class="loading" id="loading">Preparing the sea…</p>
+      </div>
+    </section>
+
+    <div id="titlecard" aria-live="polite">
+      <div class="tc-kanji" lang="ja"></div>
+      <div class="tc-text">
+        <div class="tc-num"></div>
+        <div class="tc-romaji"></div>
+        <div class="tc-meaning"></div>
+        <div class="tc-line"></div>
+        <div class="tc-credit"></div>
+      </div>
+    </div>
+
+    <div id="whisper" aria-live="polite"></div>
+    <div id="hint"></div>
+
+    <div id="yt-wrap" title="The album, via YouTube"><div id="yt"></div></div>
+
+    <div id="hud">
+      <div class="hud-row">
+        <button id="btn-play" class="icon" aria-label="Play / pause">
+          <svg viewBox="0 0 24 24" class="i-pause"><rect x="6" y="5" width="4" height="14" /><rect x="14" y="5" width="4" height="14" /></svg>
+          <svg viewBox="0 0 24 24" class="i-play"><path d="M7 5 L19 12 L7 19 Z" /></svg>
+        </button>
+        <div class="now">
+          <span class="now-num"></span>
+          <span class="now-title" lang="ja"></span>
+          <span class="now-time"></span>
+        </div>
+        <nav class="menu">
+          <button data-panel="moods">Moods</button>
+          <button data-panel="score">Score</button>
+          <button data-panel="tide">Leave your tide</button>
+          <button data-panel="about">About</button>
+          <button id="btn-sound" class="icon" aria-label="Sea ambience">
+            <svg viewBox="0 0 24 24"><path d="M3 14c2 0 2-2 4.5-2S10 14 12 14s2.5-2 4.5-2S19 14 21 14" fill="none" stroke-width="1.6" /><path d="M3 18c2 0 2-2 4.5-2S10 18 12 18s2.5-2 4.5-2S19 18 21 18" fill="none" stroke-width="1.6" opacity=".5" /></svg>
+          </button>
+          <button id="btn-full" class="icon" aria-label="Fullscreen">
+            <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke-width="1.6" /></svg>
+          </button>
+        </nav>
+      </div>
+      <div id="timeline" role="slider" aria-label="Album position" tabindex="0"></div>
+    </div>
+
+    <aside id="panel" aria-hidden="true">
+      <button class="panel-close" aria-label="Close">×</button>
+      <div class="panel-body"></div>
+    </aside>
+
+    <section id="end">
+      <p class="end-line">The tide has no destination.<br />It simply goes on.</p>
+      <div class="choices">
+        <button id="btn-again" class="primary">Begin again</button>
+        <button data-panel="tide">Leave your tide</button>
+        <button data-panel="about">About the album</button>
+      </div>
+    </section>
+
+    <div id="toast"></div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

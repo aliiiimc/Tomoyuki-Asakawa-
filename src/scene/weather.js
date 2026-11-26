@@ -1,0 +1,118 @@
+import * as THREE from 'three';
+import { U } from '../engine/uniforms.js';
+
+// Rain: line segments wrapped in a box that follows the camera.
+const rainVert = /* glsl */ `
+uniform float uTime, uWind, uRain;
+uniform vec3 uBoxCenter;
+attribute vec4 aSeed; // xyz in [0,1], w = end flag
+varying float vA;
+void main(){
+  vec3 box = vec3(140., 70., 140.);
+  float speed = 32.0 + aSeed.x * 10.0;
+  vec3 p = aSeed.xyz * box;
+  p.y = mod(p.y - uTime * speed, box.y);
+  p.x = mod(p.x + uTime * uWind * 9.0 - uBoxCenter.x, box.x);
+  p.z = mod(p.z - uBoxCenter.z, box.z);
+  p += uBoxCenter - box * 0.5;
+  p.y += uBoxCenter.y * 0.0;
+  vec3 vel = normalize(vec3(uWind * 0.35, -1.0, 0.05));
+  p += vel * aSeed.w * (0.9 + uRain * 0.9);
+  vA = uRain * (0.25 + 0.5 * aSeed.y) * step(0.0, p.y);
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+}
+`;
+const rainFrag = /* glsl */ `
+uniform vec3 uGlow;
+varying float vA;
+void main(){ gl_FragColor = vec4(uGlow * 0.55, vA * 0.55); }
+`;
+
+// Snow (also marine snow underwater): soft points.
+const snowVert = /* glsl */ `
+uniform float uTime, uWind, uSnow, uSnowSpeed, uPixelRatio;
+uniform vec3 uBoxCenter;
+attribute vec4 aSeed;
+varying float vA;
+void main(){
+  vec3 box = vec3(120., 60., 120.);
+  vec3 p = aSeed.xyz * box;
+  float fall = uTime * (1.4 + aSeed.w * 1.2) * uSnowSpeed;
+  p.y = mod(p.y - fall - uBoxCenter.y, box.y);
+  p.x = mod(p.x + sin(uTime * 0.4 + aSeed.w * 20.) * 2.0 + uTime * uWind * 2.0 - uBoxCenter.x, box.x);
+  p.z = mod(p.z + cos(uTime * 0.3 + aSeed.x * 20.) * 2.0 - uBoxCenter.z, box.z);
+  p += uBoxCenter - box * 0.5;
+  vec4 mv = viewMatrix * vec4(p, 1.0);
+  gl_Position = projectionMatrix * mv;
+  gl_PointSize = (0.18 + aSeed.w * 0.3) * 420.0 * uPixelRatio / -mv.z;
+  vA = uSnow * smoothstep(110.0, 20.0, -mv.z) * smoothstep(0.5, 3.0, -mv.z);
+}
+`;
+const snowFrag = /* glsl */ `
+uniform vec3 uGlow, uFogColor;
+uniform float uUnderwater;
+varying float vA;
+void main(){
+  float d = length(gl_PointCoord - 0.5);
+  float a = smoothstep(0.5, 0.0, d) * vA;
+  vec3 c = mix(uGlow * 1.1, uFogColor * 2.2 + 0.08, uUnderwater);
+  gl_FragColor = vec4(c, a * 0.85);
+}
+`;
+
+export function createWeather(pixelRatio) {
+  const group = new THREE.Group();
+  const boxCenter = { value: new THREE.Vector3() };
+
+  const N = 6000;
+  const seeds = new Float32Array(N * 2 * 4);
+  for (let i = 0; i < N; i++) {
+    const x = Math.random(), y = Math.random(), z = Math.random();
+    seeds.set([x, y, z, 0, x, y, z, 1], i * 8);
+  }
+  const rg = new THREE.BufferGeometry();
+  rg.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(N * 2 * 3), 3));
+  rg.setAttribute('aSeed', new THREE.Float32BufferAttribute(seeds, 4));
+  const rain = new THREE.LineSegments(
+    rg,
+    new THREE.ShaderMaterial({
+      uniforms: { ...U, uBoxCenter: boxCenter },
+      vertexShader: rainVert,
+      fragmentShader: rainFrag,
+      transparent: true,
+      depthWrite: false,
+    })
+  );
+  rain.frustumCulled = false;
+  group.add(rain);
+
+  const M = 5000;
+  const sseeds = new Float32Array(M * 4);
+  for (let i = 0; i < M * 4; i++) sseeds[i] = Math.random();
+  const sg = new THREE.BufferGeometry();
+  sg.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(M * 3), 3));
+  sg.setAttribute('aSeed', new THREE.Float32BufferAttribute(sseeds, 4));
+  const snowSpeed = { value: 1 };
+  const snow = new THREE.Points(
+    sg,
+    new THREE.ShaderMaterial({
+      uniforms: { ...U, uBoxCenter: boxCenter, uSnowSpeed: snowSpeed, uPixelRatio: { value: pixelRatio } },
+      vertexShader: snowVert,
+      fragmentShader: snowFrag,
+      transparent: true,
+      depthWrite: false,
+    })
+  );
+  snow.frustumCulled = false;
+  group.add(snow);
+
+  return {
+    group,
+    update(camera, mood) {
+      boxCenter.value.copy(camera.position);
+      snowSpeed.value = mood.snowSpeed;
+      rain.visible = mood.rain > 0.01 && U.uUnderwater.value < 0.5;
+      snow.visible = mood.snow > 0.01;
+    },
+  };
+}
