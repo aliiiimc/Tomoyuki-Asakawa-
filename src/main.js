@@ -165,7 +165,28 @@ function restartFromEnd(play) {
   snap = true;
 }
 
-document.getElementById('btn-album').addEventListener('click', () => begin(true));
+// Where embedded players are not allowed (e.g. a sandboxed preview), the album opens on
+// YouTube in a new tab and the sea starts at the same moment, without its generated sound.
+if (window.__NO_EMBED) {
+  const btn = document.getElementById('btn-album');
+  const link = document.createElement('a');
+  link.id = 'btn-album';
+  link.className = btn.className;
+  link.href = `https://www.youtube.com/watch?v=${VIDEO_ID}`;
+  link.target = '_blank';
+  link.rel = 'noopener';
+  link.textContent = 'Listen with the album ↗';
+  btn.replaceWith(link);
+  link.addEventListener('click', () => {
+    generatedSound = false;
+    audio.setMuted(true);
+    ui.setSoundButton(false);
+    begin(false);
+    ui.toast('Start the album in the other tab: the sea is following from 0:00.', 6000);
+  });
+} else {
+  document.getElementById('btn-album').addEventListener('click', () => begin(true));
+}
 document.getElementById('btn-drift').addEventListener('click', () => begin(false));
 
 // keyboard

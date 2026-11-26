@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --ink: #e9e6dc;
   --ink-dim: rgba(233, 230, 220, 0.62);
   --ink-faint: rgba(233, 230, 220, 0.32);
@@ -153,7 +154,9 @@ a { color: var(--ink); }
   justify-content: center;
   flex-wrap: wrap;
 }
-.choices button {
+a.primary { text-decoration: none; }
+.choices button,
+.choices a {
   padding: 0.85em 1.6em;
   border: 1px solid var(--ink-faint);
   border-radius: 999px;
@@ -163,6 +166,7 @@ a { color: var(--ink); }
 }
 .choices button:hover,
 .choices button:focus-visible { border-color: var(--ink); background: rgba(233, 230, 220, 0.08); outline: none; }
+.choices a.primary,
 .choices button.primary { background: rgba(233, 230, 220, 0.92); color: #0b0f10; border-color: transparent; }
 .choices button.primary:hover { background: #fff; }
 .choices button:disabled { opacity: 0.4; cursor: wait; }
