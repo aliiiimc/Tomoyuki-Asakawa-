@@ -189,6 +189,7 @@ export function createUI(h) {
 
   function openPanel(name) {
     current = name;
+    document.body.classList.add('panel-open');
     panel.classList.add('open');
     panel.setAttribute('aria-hidden', 'false');
     document.querySelectorAll('.menu [data-panel]').forEach((b) => b.classList.toggle('active', b.dataset.panel === name));
@@ -198,6 +199,7 @@ export function createUI(h) {
   function closePanel() {
     const was = current;
     current = null;
+    document.body.classList.remove('panel-open');
     panel.classList.remove('open');
     panel.setAttribute('aria-hidden', 'true');
     document.querySelectorAll('.menu [data-panel]').forEach((b) => b.classList.remove('active'));
@@ -405,7 +407,13 @@ export function createUI(h) {
       return current;
     },
     refreshScore() {
-      if (current === 'score') renderScore();
+      if (current !== 'score') return;
+      const t = h.getTime();
+      const tr = trackAt(t);
+      const cur = h.currentMood();
+      const now = $('.score-now', body);
+      if (now) now.innerHTML = `Now: <strong>${ROMAN[tr.n - 1]} · <span lang="ja">${esc(tr.kanji)}</span></strong> at <strong>${fmtTime(t - tr.start)}</strong> · feeling <strong>${esc(PRESETS[cur]?.label || cur)}</strong>`;
+      body.querySelectorAll('.palette [data-k]').forEach((b) => b.classList.toggle('current', b.dataset.k === cur));
     },
     showHud(on) {
       hud.classList.toggle('on', on);

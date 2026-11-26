@@ -40,7 +40,11 @@ void main(){
     if (v < best){ best = v; res = mean; }
   }
   vec3 orig = texture2D(tDiffuse, vUv).rgb;
-  gl_FragColor = vec4(mix(orig, res, uPaint), 1.0);
+  // keep small bright lights (lanterns, fireflies, sparkles) crisp
+  float lo = dot(orig, vec3(0.3, 0.59, 0.11));
+  float lr = dot(res, vec3(0.3, 0.59, 0.11));
+  float keep = smoothstep(0.04, 0.4, lo - lr);
+  gl_FragColor = vec4(mix(orig, res, uPaint * (1.0 - keep)), 1.0);
 }
 `,
 };

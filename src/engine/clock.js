@@ -4,7 +4,7 @@ import { ALBUM_END } from '../data/tracks.js';
 // clock interpolates between its (coarse) time reports. In "drift" mode it is internal.
 
 let apiPromise = null;
-function loadYouTubeAPI(timeoutMs = 9000) {
+function loadYouTubeAPI(timeoutMs = 7000) {
   if (apiPromise) return apiPromise;
   apiPromise = new Promise((resolve, reject) => {
     if (window.YT && window.YT.Player) return resolve(window.YT);
@@ -47,7 +47,7 @@ export function createClock({ videoId, mountId, onEnded, onFallback, onStateChan
     try {
       const YT = await loadYouTubeAPI();
       await new Promise((resolve, reject) => {
-        const failTimer = setTimeout(() => reject(new Error('player timeout')), 12000);
+        const failTimer = setTimeout(() => reject(new Error('player timeout')), 9000);
         player = new YT.Player(mountId, {
           videoId,
           width: '100%',

@@ -10,7 +10,7 @@ void main(){
   float d = length(gl_PointCoord - 0.5);
   float core = smoothstep(0.5, 0.0, d);
   float a = (pow(core, 3.0) * 1.6 + core * 0.35) * vA;
-  gl_FragColor = vec4(uColor * a, a);
+  gl_FragColor = vec4(uColor * a, 1.0);
 }
 `;
 
@@ -29,7 +29,7 @@ void main(){
   vec3 p = aBase + vec3(sin(t) * 3.0 + sin(t * 2.3) * 1.2, 1.5 + sin(t * 1.7) * 1.4 + aSeed.z * 5.0, cos(t * 0.8) * 3.0);
   vec4 mv = viewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
-  gl_PointSize = size(0.32, mv);
+  gl_PointSize = size(0.9, mv);
   float blink = smoothstep(0.2, 1.0, sin(uTime * (0.8 + aSeed.w * 1.5) + aSeed.w * 30.0));
   vA = uAmount * blink * (1.0 - uUnderwater);
 }
@@ -39,10 +39,10 @@ const sparksVert = /* glsl */ `${HEAD}
 void main(){
   // rise from the water along the path of light, in front of the anchor
   float life = fract(uTime * (0.05 + aSeed.w * 0.06) + aSeed.y);
-  vec3 p = uAnchor + vec3((aSeed.x - 0.5) * 420.0, life * (8.0 + aSeed.z * 26.0), -40.0 - aSeed.z * 520.0);
+  vec3 p = uAnchor + vec3((aSeed.x - 0.5) * (60.0 + aSeed.z * 360.0), life * (6.0 + aSeed.z * 22.0), -30.0 - aSeed.z * 320.0);
   vec4 mv = viewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
-  gl_PointSize = size(0.55 + aSeed.w * 0.6, mv);
+  gl_PointSize = size(1.4 + aSeed.w * 1.4, mv);
   vA = uAmount * sin(life * 3.14159) * (1.0 - uUnderwater);
 }
 `;
@@ -54,7 +54,7 @@ void main(){
   p.y = mix(p.y, 0.0, life * life);
   vec4 mv = viewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
-  gl_PointSize = size(0.9 + aSeed.w * 0.6, mv);
+  gl_PointSize = size(2.6 + aSeed.w * 1.6, mv);
   vA = uAmount * smoothstep(0.0, 0.1, life) * smoothstep(1.0, 0.85, life) * (1.0 - uUnderwater);
 }
 `;
@@ -86,14 +86,14 @@ void main(){
     a = uHeldA;
   } else {
     float life = fract(uTime * (0.006 + aSeed.w * 0.004) + aSeed.y);
-    p = uAnchor + vec3((aSeed.x - 0.5) * (120.0 + life * 500.0), 0.6, -20.0 - life * 900.0);
+    p = uAnchor + vec3((aSeed.x - 0.5) * (50.0 + life * 320.0), 0.6, -28.0 - life * 460.0);
     a = uAmount * smoothstep(0.0, 0.08, life) * smoothstep(1.0, 0.7, life);
   }
   p.y += 0.25 * sin(uTime * 0.9 + aSeed.x * 20.0);
   if (aMirror > 0.5){ p.y = -p.y - 0.4; a *= 0.35; }
   vec4 mv = viewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
-  gl_PointSize = size(aMirror > 0.5 ? 1.1 : 0.85, mv);
+  gl_PointSize = size((aMirror > 0.5 ? 1.8 : 1.4) * (aHeld > 0.5 ? 2.6 : 1.0), mv);
   vA = a * (1.0 - uUnderwater);
 }
 `;
@@ -133,7 +133,7 @@ export function createLights(pixelRatio) {
   const group = new THREE.Group();
 
   // fireflies hover around the pines on the crest
-  const FN = 180;
+  const FN = 260;
   const base = new Float32Array(FN * 3);
   for (let i = 0; i < FN; i++) {
     const c = crest(0.2 + Math.random() * 0.75);

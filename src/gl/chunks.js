@@ -98,7 +98,7 @@ vec3 skyColor(vec3 d, bool withClouds){
     float c = cloudDensity(d);
     float mdp = max(md, 0.);
     vec3 body = mix(uSkyTop * 0.7, uSkyHorizon * 0.62, smoothstep(0.45, 0.0, d.y)) * (1.0 - uCloudDark * 0.65);
-    vec3 cc = body + uGlow * (pow(mdp, 90.0) * 0.6 + pow(mdp, 16.0) * 0.06);
+    vec3 cc = body + uGlow * (pow(mdp, 120.0) * 0.6 + pow(mdp, 40.0) * 0.035) * (1.0 - uCloudDark * 0.7);
     col = mix(col, cc, c * 0.94);
   }
   if (d.y < 0.0) col = mix(col, fogTint(d), smoothstep(0.0, -0.04, d.y));

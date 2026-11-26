@@ -452,3 +452,31 @@ input:focus { outline: none; border-color: var(--ink-dim); }
 body.no-ui #hud,
 body.no-ui #yt-wrap,
 body.no-ui #toast { display: none; }
+
+#hud { transition: opacity 1.2s var(--ease), right 0.7s var(--ease); }
+@media (min-width: 721px) {
+  body.panel-open #hud { right: min(460px, 100vw); }
+  body.panel-open #titlecard { opacity: 0; }
+}
+
+/* a soft shadow behind the title card so it reads over bright water */
+#titlecard::before {
+  content: '';
+  position: absolute;
+  inset: -18% -14% -18% -30%;
+  background: radial-gradient(ellipse at 60% 50%, rgba(3, 5, 6, 0.55), rgba(3, 5, 6, 0) 70%);
+  z-index: -1;
+  pointer-events: none;
+}
+#whisper::before {
+  content: '';
+  position: absolute;
+  inset: -60% -10%;
+  background: radial-gradient(ellipse at 50% 50%, rgba(3, 5, 6, 0.45), rgba(3, 5, 6, 0) 70%);
+  z-index: -1;
+}
+@media (max-width: 720px) {
+  .tc-kanji { font-size: 2.1rem; }
+  #btn-full { display: none; }
+  #titlecard::before { inset: -20% -10%; }
+}

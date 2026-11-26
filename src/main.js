@@ -134,6 +134,9 @@ function begin(withAlbum, fromT = 0) {
   if (withAlbum) {
     ui.showYT(true);
     clock.startAlbum(fromT);
+    setTimeout(() => {
+      if (clock.mode === 'album' && !clock.playing) ui.toast('Waiting for the album…', 4000);
+    }, 2500);
   } else {
     clock.startDrift(fromT);
     if (generatedSound) audio.setSea(true);
@@ -214,7 +217,7 @@ canvas.addEventListener('pointerdown', (e) => {
 ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => addEventListener(ev, () => (pointerHeld = false)));
 
 // ---------------------------------------------------------------- "Tayutai": the light you try to keep
-const hold = { state: 'idle', dist: 18, alpha: 0, age: 0 };
+const hold = { state: 'idle', dist: 34, alpha: 0, age: 0 };
 const fwd = new THREE.Vector3();
 function updateHold(t, dt) {
   const tr = TRACKS[4];
@@ -222,7 +225,7 @@ function updateHold(t, dt) {
   const inWindow = !free && phase === 'journey' && local >= tr.hold.start && local < tr.hold.end;
   if (local < tr.hold.start - 2 || t >= tr.end + 5) {
     hold.state = 'idle';
-    hold.dist = 18;
+    hold.dist = 34;
     hold.age = 0;
   }
   if (hold.state === 'idle' && inWindow) hold.state = 'present';
@@ -231,18 +234,18 @@ function updateHold(t, dt) {
   let hintText = null;
   if (hold.state === 'present') {
     hold.age += dt;
-    if (pointerHeld) hold.dist += (16 - hold.dist) * Math.min(1, dt * 0.8);
+    if (pointerHeld) hold.dist += (30 - hold.dist) * Math.min(1, dt * 0.8);
     else hold.dist += dt * (0.5 + hold.age * 0.012);
-    if (hold.dist > 150) {
+    if (hold.dist > 190) {
       hold.state = 'gone';
       if (generatedSound) audio.pluck(0.15, 0.4);
     }
-    if (hold.age > 4 && hold.dist < 140) hintText = pointerHeld ? 'Keep holding' : 'Hold to keep it close';
+    if (hold.age > 4 && hold.dist < 180) hintText = pointerHeld ? 'Keep holding' : 'Hold to keep it close';
   }
   if (hold.state === 'leaving') {
     hold.dist += dt * (2 + hold.dist * 0.02);
     hintText = local < tr.hold.end + 8 ? '…and let it go' : null;
-    if (hold.dist > 220) hold.state = 'gone';
+    if (hold.dist > 320) hold.state = 'gone';
   }
   const visible = hold.state === 'present' || hold.state === 'leaving';
   hold.alpha += ((visible ? 1 : 0) - hold.alpha) * Math.min(1, dt * (visible ? 0.6 : 1.5));
@@ -498,10 +501,10 @@ function frame(now) {
 }
 
 // score panel live refresh
-setInterval(() => ui.refreshScore(), 2500);
+setInterval(() => ui.refreshScore(), 1000);
 
 // Expose a tiny hook for debugging in the console
-window.__tide = { clock, U, mood, camera, seek: (s) => (clock.seek(s), (snap = true)) };
+window.__tide = { clock, U, mood, camera, lights, renderer, scene, seek: (s) => (clock.seek(s), (snap = true)) };
 
 ui.setSoundButton(generatedSound);
 requestAnimationFrame(frame);
