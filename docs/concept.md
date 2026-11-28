@@ -42,6 +42,26 @@ sur la pochette.
 | 7 | 34:30 | ゆらめき *Yurameki* | la lueur qui tremble | Depuis le fond, une lumière vacille là-haut. Les photographies remontent, teintées des couleurs des morceaux précédents : toute l'hétérogénéité du tourment. On émerge. |
 | 8 | 38:00 | ゆくえなき夜に *Endless Tide* | vers une nuit sans destination | Hiver : neige sur la mer de nuit. Les cercles du morceau 1 reviennent (l'innocence sous l'expérience). Les lumières dérivent vers l'horizon. La neige cesse, un ciel d'étoiles se reflète dans l'eau. La caméra retrouve la pochette ; le cadre blanc se referme. Le bruit de la mer. |
 
+## Montage et mondes de souvenirs (v2)
+
+Pour que l'expérience ne soit pas un seul plan qui dure : un vrai montage (coupes franches,
+fondus, plans courts dans les passages intenses, travellings, plans penchés) et des lieux.
+
+**Autour de la mer** : la plage de sable et l'écume, la côte vers la gauche et vers la droite,
+le regard plongeant depuis le sommet de la colline, un pin en avant-plan, le pied de la
+falaise, le contrechamp depuis la mer, le rase-mottes, la vue du dessus.
+
+**Trois souvenirs, loin de la mer** (leur météo suit l'humeur du moment : doré, pluie,
+neige, nuit) :
+- **le jardin** : une prairie fleurie, un grand arbre sur une butte, une balançoire vide ;
+- **le chemin** (*michi*, 道) : une piste de campagne, des poteaux et leurs fils, la brume ;
+- **la chambre** : une fenêtre, des rideaux qui respirent, une chaise vide, la lumière (ou
+  la pluie) sur la vitre.
+
+On y entre par un fondu en tache d'encre, comme un souvenir qui remonte. Et des **images
+subliminales** (0,2 à 0,5 s) traversent les moments forts : l'orage du 5, le torrent du 3,
+les photographies du 6, le montage de tous les souvenirs dans le 7.
+
 ## Direction artistique : impressionnisme nocturne
 
 - **Whistler**, *Nocturne: Blue and Silver* — palette bleu/argent/vert sombre, brume.

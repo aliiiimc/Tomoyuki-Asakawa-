@@ -37,6 +37,9 @@ Le dossier `dist/` est un site statique, à héberger n'importe où (GitHub Page
 - **Cliquer sur l'eau** : un cercle de lumière et une note de harpe (gamme *yo*).
 - **Morceau 5, *Tayutai*** : une lumière s'approche. Maintenir le clic pour la garder…
   jusqu'à ce qu'il faille la laisser partir.
+- **Montage et souvenirs** : la plage, la colline, les pins, et trois mondes de souvenirs
+  (un jardin, un chemin dans la brume, une chambre) qui apparaissent en fondu ou en images
+  subliminales. Leur météo suit l'humeur du morceau.
 - **Moods** : une boussole des six émotions (sombre, triste, profond, tourmenté,
   heureux, plein d'espoir) pour façonner la mer à la main.
 - **Score** : écouter et marquer « ici c'est tourmenté » à la seconde près. La mer suit
@@ -61,7 +64,7 @@ Le dossier `dist/` est un site statique, à héberger n'importe où (GitHub Page
 - `?t=1960` : démarre directement à 32:40 (mode sans musique, sans écran d'accueil)
 - `&still` : fige l'horloge
 - `&ui=0` : masque l'interface
-- `&mood=storm` / `&shot=vast` : force une humeur ou un plan
+- `&mood=storm` / `&shot=vast` / `&shot=garden:swing` : force une humeur ou un plan
 - `&quality=low` ou `&quality=high` : force la qualité (le filtre « peinture » est
   désactivé sur mobile)
 
@@ -71,7 +74,8 @@ Le dossier `dist/` est un site statique, à héberger n'importe où (GitHub Page
 |---|---|
 | `src/data/tracks.js` | minutages, titres, textes, **partition** (humeurs, plans, murmures) |
 | `src/data/moods.js` | le vocabulaire des humeurs (couleurs, vagues, pluie, neige…) |
-| `src/data/shots.js` | les plans de caméra |
+| `src/data/shots.js` | les plans de caméra (mer et mondes de souvenirs) |
+| `src/worlds/*` | le jardin, le chemin, la chambre |
 | `src/data/content.js` | les textes de la section About |
 | `src/scene/*` | mer, ciel, colline et pins, météo, lumières, photographies, rayons |
 | `src/post/post.js` | rendu « peint » (Kuwahara), bloom, grain, larmes, flou |
