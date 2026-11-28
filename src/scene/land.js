@@ -14,7 +14,8 @@ function rng(seed) {
 // crest point at u in [0,1] (with gentle irregularity)
 export function crest(u) {
   const p = new THREE.Vector3().lerpVectors(P0, P1, u);
-  p.y += Math.sin(u * 17.0) * 0.9 + Math.sin(u * 41.0 + 1.3) * 0.35 - Math.pow(1 - u, 3) * 2.0;
+  p.y += Math.sin(u * 17.0) * 0.9 + Math.sin(u * 41.0 + 1.3) * 0.35 - Math.pow(Math.max(0, 1 - u), 3) * 2.0;
+  if (u > 1) p.y -= (u - 1) * (u - 1) * 190; // round the far end of the hill
   return p;
 }
 
@@ -46,8 +47,9 @@ void main(){
 }
 `;
 
+const U_MAX = 1.35;
 function buildLand() {
-  const NU = 140;
+  const NU = 180;
   const NV = 24;
   const verts = [];
   const idx = [];
@@ -55,7 +57,7 @@ function buildLand() {
   const r = rng(7);
   // land surface: crest -> toward the viewer, sloping gently down
   for (let i = 0; i <= NU; i++) {
-    const u = i / NU;
+    const u = (i / NU) * U_MAX;
     const c = crest(u);
     for (let j = 0; j <= NV; j++) {
       const v = j / NV;
@@ -77,7 +79,7 @@ function buildLand() {
   const base = verts.length / 3;
   const away = toward.clone().multiplyScalar(-1);
   for (let i = 0; i <= NU; i++) {
-    const c = crest(i / NU);
+    const c = crest((i / NU) * U_MAX);
     verts.push(c.x, c.y, c.z);
     const m = c.clone().addScaledVector(away, 6);
     verts.push(m.x, Math.min(c.y * 0.35, c.y - 6), m.z);
@@ -255,9 +257,11 @@ export function createLand() {
       u += 0.03;
       continue;
     }
-    placements.push({ u, scale: 3.2 + r() * 3.6 + u * 2.5, variant: Math.floor(r() * 4) });
+    const nearHero = HERO_PINES.some((h) => Math.abs(h.u - u) < 0.03);
+    if (!nearHero) placements.push({ u, scale: 3.2 + r() * 3.6 + u * 2.5, variant: Math.floor(r() * 4) });
     u += 0.025 + r() * 0.07;
   }
+  for (const h of HERO_PINES) placements.push({ u: h.u, scale: h.scale, variant: h.variant });
   const lone = Math.floor(placements.length * 0.42);
   const count = placements.length + 1;
   const mesh = new THREE.InstancedMesh(geo, null, count);
@@ -288,6 +292,16 @@ export function createLand() {
   mesh.frustumCulled = false;
   group.add(mesh);
   return group;
+}
+
+// two tall pines placed on purpose, for shots framed through their branches
+export const HERO_PINES = [
+  { u: 0.58, scale: 8.5, variant: 1 },
+  { u: 0.8, scale: 9.5, variant: 2 },
+];
+export function pineBase(u) {
+  const c = crest(u);
+  return [c.x, c.y - 0.4, c.z + 0.6];
 }
 
 export const FIGURE_POS = (() => {

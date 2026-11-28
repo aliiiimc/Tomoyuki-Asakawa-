@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
@@ -44,7 +44,10 @@ void main(){
   float lo = dot(orig, vec3(0.3, 0.59, 0.11));
   float lr = dot(res, vec3(0.3, 0.59, 0.11));
   float keep = smoothstep(0.04, 0.4, lo - lr);
-  gl_FragColor = vec4(mix(orig, res, uPaint * (1.0 - keep)), 1.0);
+  // leave smooth gradients (skies, mist) alone, or they terrace into bands
+  float mean = (res.r + res.g + res.b) / 3.0;
+  float detail = smoothstep(1e-4, 2.5e-3, best / (3.0 * mean * mean + 1e-6));
+  gl_FragColor = vec4(mix(orig, res, uPaint * (1.0 - keep) * detail), 1.0);
 }
 `,
 };
@@ -65,13 +68,14 @@ const FinalShader = {
     uLightLeak: { value: 0 },
     uFade: { value: 0 },
     uSplash: { value: 0 },
+    uFlash: { value: 0 },
     uUnderwater: { value: 0 },
   },
   vertexShader: quadVert,
   fragmentShader: /* glsl */ `
 uniform sampler2D tDiffuse;
 uniform vec2 uRes;
-uniform float uTime, uExposure, uSaturation, uContrast, uWarmth, uGrain, uVignette, uTears, uFocus, uLightLeak, uFade, uSplash, uUnderwater;
+uniform float uTime, uExposure, uSaturation, uContrast, uWarmth, uGrain, uVignette, uTears, uFocus, uLightLeak, uFade, uSplash, uUnderwater, uFlash;
 varying vec2 vUv;
 
 float h12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -141,7 +145,7 @@ void main(){
     col += (vec3(1.0, 0.55, 0.25) * leak + vec3(1.0, 0.35, 0.3) * leak2 * 0.6) * uLightLeak * 0.35;
   }
 
-  col *= uExposure;
+  col *= uExposure * (1.0 + uFlash * 1.6);
   // warmth: a gentle white-balance shift
   col *= vec3(1.0 + uWarmth * 0.18, 1.0 + uWarmth * 0.03, 1.0 - uWarmth * 0.2);
   col = aces(col * 1.05);
@@ -158,18 +162,85 @@ void main(){
 
   // grain
   float gr = h12(vUv * uRes + fract(uTime * 13.0) * 100.0) - 0.5;
-  col += gr * uGrain * 0.12;
+  col += gr * (uGrain * 0.12 + 0.006);
 
   col += vec3(0.75, 0.85, 1.0) * uSplash * 0.25;
+  col = mix(col, vec3(dot(col, vec3(0.33))) * vec3(1.02, 0.98, 0.92) + 0.08, uFlash * 0.45);
   col = mix(col, vec3(0.0), uFade);
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
 `,
 };
 
-export function createPost(renderer, scene, camera, { lowPower }) {
+// Renders the active world; while two worlds overlap, dissolves one into the other
+// like a memory surfacing (noise-shaped, with a faint bright edge).
+const DissolveShader = {
+  uniforms: { tA: { value: null }, tB: { value: null }, uMix: { value: 0 }, uTime: { value: 0 }, uAspect: { value: 1 } },
+  vertexShader: quadVert,
+  fragmentShader: /* glsl */ `
+uniform sampler2D tA, tB;
+uniform float uMix, uTime, uAspect;
+varying vec2 vUv;
+float h12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3. - 2. * f);
+  return mix(mix(h12(i), h12(i + vec2(1, 0)), u.x), mix(h12(i + vec2(0, 1)), h12(i + vec2(1, 1)), u.x), u.y); }
+float fbm(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 4; i++){ s += a * vn(p); p *= 2.03; a *= .5; } return s; }
+void main(){
+  vec3 a = texture2D(tA, vUv).rgb;
+  vec3 b = texture2D(tB, vUv).rgb;
+  vec2 q = vec2(vUv.x * uAspect, vUv.y) * 2.6;
+  float n = fbm(q + vec2(uTime * 0.03, -uTime * 0.02)) * 0.75 + (1.0 - length(vUv - 0.5) * 1.3) * 0.25;
+  float th = uMix * 1.35 - 0.18;
+  float m = smoothstep(n - 0.1, n + 0.1, th);
+  float edge = smoothstep(0.1, 0.0, abs(th - n)) * (1.0 - abs(uMix * 2.0 - 1.0));
+  gl_FragColor = vec4(mix(a, b, m) + edge * vec3(0.5, 0.48, 0.44), 1.0);
+}
+`,
+};
+
+class WorldPass extends Pass {
+  constructor() {
+    super();
+    this.cur = null;
+    this.prev = null;
+    this.mix = 1;
+    this.time = 0;
+    this.needsSwap = false;
+    this.rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    this.quad = new FullScreenQuad(new THREE.ShaderMaterial(DissolveShader));
+  }
+  setSize(w, h) {
+    this.rt.setSize(w, h);
+    this.quad.material.uniforms.uAspect.value = w / Math.max(1, h);
+  }
+  render(renderer, writeBuffer, readBuffer) {
+    const blend = this.prev && this.mix < 0.999;
+    renderer.setRenderTarget(readBuffer);
+    renderer.clear();
+    if (!blend) {
+      renderer.render(this.cur.scene, this.cur.camera);
+      this.needsSwap = false;
+      return;
+    }
+    renderer.render(this.prev.scene, this.prev.camera);
+    renderer.setRenderTarget(this.rt);
+    renderer.clear();
+    renderer.render(this.cur.scene, this.cur.camera);
+    const u = this.quad.material.uniforms;
+    u.tA.value = readBuffer.texture;
+    u.tB.value = this.rt.texture;
+    u.uMix.value = this.mix;
+    u.uTime.value = this.time;
+    renderer.setRenderTarget(writeBuffer);
+    this.quad.render(renderer);
+    this.needsSwap = true;
+  }
+}
+
+export function createPost(renderer, { lowPower }) {
   const composer = new EffectComposer(renderer);
-  composer.addPass(new RenderPass(scene, camera));
+  const worldPass = new WorldPass();
+  composer.addPass(worldPass);
   const paint = new ShaderPass(PaintShader);
   composer.addPass(paint);
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.7, 0.5, 0.92);
@@ -203,7 +274,9 @@ export function createPost(renderer, scene, camera, { lowPower }) {
     f.uFade.value = Math.min(1, mood.fade + extra.fade);
     f.uSplash.value = extra.splash;
     f.uUnderwater.value = extra.underwater;
+    f.uFlash.value = extra.flash || 0;
+    worldPass.time = extra.time;
   }
 
-  return { composer, setSize, apply, render: () => composer.render() };
+  return { composer, worldPass, setSize, apply, render: () => composer.render() };
 }

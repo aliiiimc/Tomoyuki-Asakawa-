@@ -4,11 +4,11 @@ import { U } from './engine/uniforms.js';
 import { COLOR_KEYS } from './engine/uniforms.js';
 import { createClock } from './engine/clock.js';
 import {
-  newMood, copyMood, lerpMood, preset, moodAt, shotAt, whispersAt, currentMoodName,
+  newMood, copyMood, lerpMood, preset, moodAt, shotAt, cameraAt, whispersAt, currentMoodName,
   getUserScore, setUserScore,
 } from './engine/score.js';
 import { TRACKS, VIDEO_ID, ALBUM_END, trackAt } from './data/tracks.js';
-import { SHOTS } from './data/shots.js';
+import { SHOTS, worldOf } from './data/shots.js';
 import { COMPASS, BASE } from './data/moods.js';
 import { createSky } from './scene/sky.js';
 import { createOcean, waveHeightAt } from './scene/ocean.js';
@@ -17,9 +17,13 @@ import { createWeather } from './scene/weather.js';
 import { createLights } from './scene/lights.js';
 import { createPhotos } from './scene/photos.js';
 import { createRays } from './scene/rays.js';
+import { createShore } from './scene/shore.js';
 import { createPost } from './post/post.js';
 import { createAudio } from './audio/audio.js';
 import { createUI, loadLights } from './ui/ui.js';
+import { createGarden } from './worlds/garden.js';
+import { createPath } from './worlds/path.js';
+import { createRoom } from './worlds/room.js';
 
 const params = new URLSearchParams(location.search);
 const lowPower = params.get('quality') === 'low' || (params.get('quality') !== 'high' && (matchMedia('(pointer: coarse)').matches || innerWidth < 700));
@@ -42,14 +46,29 @@ const weather = createWeather(PR);
 const lights = createLights(PR);
 const photos = createPhotos();
 const rays = createRays();
-scene.add(sky, ocean, land, weather.group, lights.group, photos.mesh, rays.group);
+scene.add(sky, ocean, land, createShore(), weather.group, lights.group, photos.mesh, rays.group);
 
-const post = createPost(renderer, scene, camera, { lowPower });
+// the memory worlds
+const worlds = {
+  sea: { name: 'sea', scene, camera },
+  garden: createGarden(PR),
+  path: createPath(PR),
+  room: createRoom(PR, renderer),
+};
+for (const w of Object.values(worlds)) {
+  w.camera.aspect = innerWidth / innerHeight;
+  w.camera.updateProjectionMatrix();
+}
+
+const post = createPost(renderer, { lowPower });
 post.setSize(innerWidth, innerHeight, PR);
+post.worldPass.cur = worlds.sea;
 
 addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight;
-  camera.updateProjectionMatrix();
+  for (const w of Object.values(worlds)) {
+    w.camera.aspect = innerWidth / innerHeight;
+    w.camera.updateProjectionMatrix();
+  }
   renderer.setSize(innerWidth, innerHeight);
   post.setSize(innerWidth, innerHeight, PR);
 });
@@ -67,8 +86,8 @@ let journeyAge = 0;
 const mood = newMood();
 const target = newMood();
 const tmpMood = newMood();
-const shot = { pos: new THREE.Vector3(), target: new THREE.Vector3(), fov: 42 };
-const shotTarget = { pos: new THREE.Vector3(), target: new THREE.Vector3(), fov: 42 };
+const shot = { pos: new THREE.Vector3(), target: new THREE.Vector3(), fov: 42, roll: 0 };
+const shotTarget = { pos: new THREE.Vector3(), target: new THREE.Vector3(), fov: 42, roll: 0 };
 const camTarget = new THREE.Vector3();
 
 const clock = createClock({
@@ -227,6 +246,10 @@ let pointerHeld = false;
 canvas.addEventListener('pointerdown', (e) => {
   pointerHeld = true;
   if (phase === 'intro') return;
+  if (!seaVisible) {
+    if (generatedSound) audio.pluck(1 - e.clientY / innerHeight, clock.mode === 'album' ? 0.35 : 0.6);
+    return;
+  }
   const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
   const hit = new THREE.Vector3();
@@ -360,6 +383,25 @@ let wasUnder = false;
 let splash = 0;
 let noteTimer = 0;
 let firstFrame = true;
+let lastCut = -1;
+let snapCam = true;
+let seaVisible = true;
+const dreamTarget = new THREE.Vector3();
+function placeDreamCamera(w, pose) {
+  if (!pose) return;
+  const c = w.camera;
+  c.position.copy(pose.pos);
+  c.position.x += Math.sin(elapsed * 0.13) * 0.12;
+  c.position.y += Math.sin(elapsed * 0.19) * 0.06;
+  dreamTarget.copy(pose.target);
+  dreamTarget.y += Math.sin(elapsed * 0.11) * 0.15;
+  c.lookAt(dreamTarget);
+  if (pose.roll) c.rotateZ(THREE.MathUtils.degToRad(pose.roll));
+  if (Math.abs(c.fov - pose.fov) > 0.01) {
+    c.fov = pose.fov;
+    c.updateProjectionMatrix();
+  }
+}
 const lightsTexts = () => loadLights().map((l) => l.text);
 
 function frame(now) {
@@ -369,41 +411,62 @@ function frame(now) {
   const t = phase === 'intro' ? 0 : clock.update(dt, elapsed);
   journeyAge += dt;
 
-  // --- what the sea should feel like
+  // --- what the sea should feel like, and where we are looking
+  let dir = null;
+  shotTarget.roll = 0;
   if (phase === 'intro') {
     copyMood(target, preset('cover'));
     target.glitter = 1.1;
     target.vignette = 0.8;
-    shotAt(0, shotTarget);
     shotTarget.pos.set(...SHOTS.cover.pos);
     shotTarget.target.set(...SHOTS.cover.target);
+    shotTarget.fov = SHOTS.cover.fov;
   } else if (free) {
     compassMood(target);
     compassShot(shotTarget);
-  } else if (phase === 'end') {
-    moodAt(ALBUM_END - 0.1, target);
-    shotAt(ALBUM_END - 0.1, shotTarget);
   } else {
-    moodAt(t, target);
-    shotAt(t, shotTarget);
+    const tt = phase === 'end' ? ALBUM_END - 0.1 : t;
+    moodAt(tt, target);
+    dir = cameraAt(tt);
+    const sp = dir.poses.sea;
+    if (sp) {
+      shotTarget.pos.copy(sp.pos);
+      shotTarget.target.copy(sp.target);
+      shotTarget.fov = sp.fov;
+      shotTarget.roll = sp.roll;
+    }
+    if (dir.cut !== lastCut) {
+      lastCut = dir.cut;
+      snapCam = true;
+    }
   }
   if (forced.mood) copyMood(target, preset(forced.mood));
   if (forced.shot && SHOTS[forced.shot]) {
-    shotTarget.pos.set(...SHOTS[forced.shot].pos);
-    shotTarget.target.set(...SHOTS[forced.shot].target);
-    shotTarget.fov = SHOTS[forced.shot].fov;
+    const fs = SHOTS[forced.shot];
+    const fw = worldOf(forced.shot);
+    if (fw === 'sea') {
+      shotTarget.pos.set(...fs.pos);
+      shotTarget.target.set(...fs.target);
+      shotTarget.fov = fs.fov;
+      shotTarget.roll = fs.roll || 0;
+      dir = null;
+    } else {
+      dir = { world: fw, prev: null, mix: 1, flash: 0, poses: { [fw]: { pos: new THREE.Vector3(...fs.pos), target: new THREE.Vector3(...fs.target), fov: fs.fov, roll: fs.roll || 0 } } };
+    }
   }
 
-  // smoothing (snap after seeks)
+  // smoothing (snap after seeks and on cuts)
   const km = snap ? 1 : 1 - Math.exp(-dt * (free ? 1.6 : 2.5));
-  const kc = snap ? 1 : 1 - Math.exp(-dt * (free ? 0.9 : 2.0));
+  const kc = snap || snapCam ? 1 : 1 - Math.exp(-dt * (free ? 0.9 : 2.0));
   lerpMood(mood, copyMood(tmpMood, mood), target, km);
   shot.pos.lerp(shotTarget.pos, kc);
   shot.target.lerp(shotTarget.target, kc);
   shot.fov += (shotTarget.fov - shot.fov) * kc;
+  shot.roll += (shotTarget.roll - shot.roll) * kc;
   snap = false;
+  snapCam = false;
 
-  // --- camera, with a slow breathing drift
+  // --- the sea camera, with a slow breathing drift
   const drift = 1 + mood.waveHeight * 0.4;
   camera.position.copy(shot.pos);
   camera.position.x += Math.sin(elapsed * 0.071) * 1.4 * drift;
@@ -417,11 +480,38 @@ function frame(now) {
   camTarget.copy(shot.target);
   camTarget.y += Math.sin(elapsed * 0.09) * 1.5;
   camera.lookAt(camTarget);
+  if (shot.roll) camera.rotateZ(THREE.MathUtils.degToRad(shot.roll));
   if (Math.abs(camera.fov - shot.fov) > 0.01) {
     camera.fov = shot.fov;
     camera.updateProjectionMatrix();
   }
   sky.position.copy(camera.position);
+
+  // --- which world(s) are on screen
+  let curWorld = worlds.sea;
+  let prevWorld = null;
+  let mixW = 1;
+  let flash = 0;
+  if (dir) {
+    if (dir.flash > 0) {
+      curWorld = worlds[dir.flashWorld];
+      flash = dir.flash;
+      placeDreamCamera(curWorld, dir.poses['flash:' + dir.flashWorld]);
+    } else {
+      curWorld = worlds[dir.world];
+      if (dir.prev) {
+        prevWorld = worlds[dir.prev];
+        mixW = dir.mix;
+      }
+      if (curWorld !== worlds.sea) placeDreamCamera(curWorld, dir.poses[dir.world]);
+      if (prevWorld && prevWorld !== worlds.sea) placeDreamCamera(prevWorld, dir.poses[dir.prev]);
+    }
+  }
+  for (const w of [curWorld, prevWorld]) if (w && w.update) w.update(dt, mood, elapsed);
+  post.worldPass.cur = curWorld;
+  post.worldPass.prev = prevWorld;
+  post.worldPass.mix = mixW;
+  seaVisible = curWorld === worlds.sea || prevWorld === worlds.sea;
 
   const under = camera.position.y < 0;
   if (under !== wasUnder && phase !== 'intro') splash = 1;
@@ -444,7 +534,7 @@ function frame(now) {
   rays.update(camera, mood);
 
   // --- automatic harp rings & generated harp
-  if (phase !== 'intro' && !under) {
+  if (phase !== 'intro' && !under && seaVisible) {
     const rate = mood.ripples * 0.42;
     if (Math.random() < rate * dt) {
       const d = 30 + Math.random() * 220;
@@ -464,7 +554,8 @@ function frame(now) {
   }
 
   // --- the light you try to keep (Tayutai)
-  const holdHint = phase === 'journey' ? updateHold(t, dt) : null;
+  const holdHint0 = phase === 'journey' ? updateHold(t, dt) : null;
+  const holdHint = seaVisible ? holdHint0 : null;
 
   // --- cover frame
   let coverVis = 0;
@@ -509,7 +600,7 @@ function frame(now) {
     if (phase === 'journey') ui.setTime(t, clock.playing);
   }
 
-  post.apply(mood, { time: elapsed, fade: phase === 'intro' ? 0.35 : 0, splash, underwater: under ? 1 : 0 });
+  post.apply(mood, { time: elapsed, fade: phase === 'intro' ? 0.35 : 0, splash: seaVisible ? splash : 0, underwater: under && curWorld === worlds.sea ? 1 : 0, flash });
   post.render();
 
   if (firstFrame) {
@@ -517,6 +608,17 @@ function frame(now) {
     const l = document.getElementById('loading');
     if (l) l.textContent = '';
     document.body.classList.add('ready');
+    // compile the memory worlds' shaders ahead of time, so their first appearance doesn't stutter
+    setTimeout(() => {
+      for (const w of [worlds.garden, worlds.path, worlds.room]) {
+        try {
+          w.update(0, mood, elapsed);
+          (renderer.compileAsync ? renderer.compileAsync(w.scene, w.camera) : Promise.resolve(renderer.compile(w.scene, w.camera))).catch(() => {});
+        } catch (err) {
+          console.warn('[worlds] precompile failed', err);
+        }
+      }
+    }, 300);
   }
   requestAnimationFrame(frame);
 }
