@@ -22,14 +22,21 @@ void main(){
   vec3 d = normalize(vDir);
   vec3 col;
   if (uUnderwater > 0.5){
-    // inside the water column
-    float up = smoothstep(-0.7, 0.95, d.y);
+    // Seamless Prussian-blue water column with NO hard horizon split
+    float up = smoothstep(-0.85, 0.92, d.y);
     float depthK = exp(-uDepth * 0.011);
-    col = mix(uFogColor * 0.06, uFogColor * 1.25, up) * depthK;
-    // shafts from the surface
-    vec2 a = d.xz / max(d.y + 1.2, 0.2);
-    float sh = pow(vnoise(vec2(atan(d.x, d.z) * 9.0, uTime * 0.12)), 3.0);
-    col += uFogColor * sh * uRays * 0.9 * smoothstep(-0.2, 0.9, d.y) * depthK;
+    vec3 abyssCol = uFogColor * 0.07;
+    vec3 midCol = uFogColor * 0.52;
+    vec3 surfCol = uFogColor * 1.32 + uGlow * 0.14;
+    col = mix(abyssCol, midCol, smoothstep(-0.75, 0.05, d.y));
+    col = mix(col, surfCol, smoothstep(-0.05, 0.92, d.y)) * depthK;
+
+    // Soft dancing volumetric shafts streaming from the surface
+    float ang = atan(d.x, d.z);
+    float sh1 = pow(vnoise(vec2(ang * 7.5 + uTime * 0.04, d.y * 2.5 - uTime * 0.08)), 2.6);
+    float sh2 = pow(vnoise(vec2(ang * 14.0 - uTime * 0.06, d.y * 1.5 + uTime * 0.05)), 3.0);
+    float shafts = (sh1 * 0.7 + sh2 * 0.45) * smoothstep(-0.15, 0.85, d.y);
+    col += (uFogColor * 0.85 + uGlow * 0.35) * shafts * (0.28 + uRays * 0.85) * depthK;
   } else {
     col = skyColor(d, true);
   }
@@ -38,7 +45,7 @@ void main(){
 `;
 
 export function createSky() {
-  const geo = new THREE.SphereGeometry(5000, 64, 40);
+  const geo = new THREE.SphereGeometry(5200, 64, 40);
   const mat = new THREE.ShaderMaterial({
     uniforms: { ...U },
     vertexShader: vert,
@@ -49,5 +56,5 @@ export function createSky() {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.renderOrder = -10;
   mesh.frustumCulled = false;
-  return mesh; // caller keeps it centred on the camera each frame
+  return mesh;
 }

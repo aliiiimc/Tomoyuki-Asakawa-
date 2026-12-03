@@ -1,74 +1,75 @@
 import './style.css';
 import * as THREE from 'three';
-import { U } from './engine/uniforms.js';
-import { COLOR_KEYS } from './engine/uniforms.js';
+import { U, COLOR_KEYS } from './engine/uniforms.js';
 import { createClock } from './engine/clock.js';
 import {
-  newMood, copyMood, lerpMood, preset, moodAt, shotAt, cameraAt, whispersAt, currentMoodName,
+  newMood, copyMood, lerpMood, preset, moodAt, cameraAt, whispersAt, currentMoodName,
   getUserScore, setUserScore,
 } from './engine/score.js';
 import { TRACKS, VIDEO_ID, ALBUM_END, trackAt } from './data/tracks.js';
-import { SHOTS, worldOf } from './data/shots.js';
-import { COMPASS, BASE } from './data/moods.js';
+import { SHOTS } from './data/shots.js';
+import { COMPASS } from './data/moods.js';
 import { createSky } from './scene/sky.js';
 import { createOcean, waveHeightAt } from './scene/ocean.js';
-import { createLand } from './scene/land.js';
 import { createWeather } from './scene/weather.js';
 import { createLights } from './scene/lights.js';
 import { createPhotos } from './scene/photos.js';
 import { createRays } from './scene/rays.js';
-import { createShore } from './scene/shore.js';
+import { createTerrain, LANDMARKS } from './world/terrain.js';
+import { createFoliage } from './world/foliage.js';
+import { createHouse } from './world/house.js';
+import { createPlayerController } from './player/controller.js';
 import { createPost } from './post/post.js';
 import { createAudio } from './audio/audio.js';
 import { createUI, loadLights } from './ui/ui.js';
-import { createGarden } from './worlds/garden.js';
-import { createPath } from './worlds/path.js';
-import { createRoom } from './worlds/room.js';
 
 const params = new URLSearchParams(location.search);
 const lowPower = params.get('quality') === 'low' || (params.get('quality') !== 'high' && (matchMedia('(pointer: coarse)').matches || innerWidth < 700));
 const PR = Math.min(devicePixelRatio || 1, lowPower ? 1 : 1.5);
 
-// ---------------------------------------------------------------- renderer & scene
+// ---------------------------------------------------------------- renderer & unified coastal scene
 const canvas = document.getElementById('gl');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('capture') });
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: false,
+  powerPreference: 'high-performance',
+  preserveDrawingBuffer: params.has('capture'),
+});
 renderer.setPixelRatio(PR);
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.NoToneMapping;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.5, 12000);
+const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.15, 12000);
 
 const sky = createSky();
 const ocean = createOcean();
-const land = createLand();
+const terrain = createTerrain();
+const foliage = createFoliage();
+const house = createHouse(PR);
 const weather = createWeather(PR);
 const lights = createLights(PR);
 const photos = createPhotos();
 const rays = createRays();
-scene.add(sky, ocean, land, createShore(), weather.group, lights.group, photos.mesh, rays.group);
 
-// the memory worlds
-const worlds = {
-  sea: { name: 'sea', scene, camera },
-  garden: createGarden(PR),
-  path: createPath(PR),
-  room: createRoom(PR, renderer),
-};
-for (const w of Object.values(worlds)) {
-  w.camera.aspect = innerWidth / innerHeight;
-  w.camera.updateProjectionMatrix();
-}
+scene.add(
+  sky,
+  ocean,
+  terrain,
+  foliage.group,
+  house.group,
+  weather.group,
+  lights.group,
+  photos.mesh,
+  rays.group
+);
 
-const post = createPost(renderer, { lowPower });
+const post = createPost(renderer, scene, camera, { lowPower });
 post.setSize(innerWidth, innerHeight, PR);
-post.worldPass.cur = worlds.sea;
 
 addEventListener('resize', () => {
-  for (const w of Object.values(worlds)) {
-    w.camera.aspect = innerWidth / innerHeight;
-    w.camera.updateProjectionMatrix();
-  }
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
   post.setSize(innerWidth, innerHeight, PR);
 });
@@ -76,7 +77,8 @@ addEventListener('resize', () => {
 // ---------------------------------------------------------------- state
 const audio = createAudio();
 let phase = 'intro'; // intro | journey | end
-let free = false; // the Moods compass is driving the sea
+let free = false;    // the Moods compass is driving the mood
+let explore = false; // first-person free exploration mode
 let compass = null;
 let resumeAfterFree = false;
 let generatedSound = true;
@@ -101,6 +103,54 @@ const clock = createClock({
   },
 });
 
+// ---------------------------------------------------------------- ripples (harp notes on the water)
+let ripIdx = 0;
+function addRipple(x, z, strength = 1) {
+  U.uRipples.value[ripIdx].set(x, z, U.uTime.value, strength);
+  ripIdx = (ripIdx + 1) % U.uRipples.value.length;
+}
+
+// ---------------------------------------------------------------- first-person player controller
+const player = createPlayerController({
+  canvas,
+  camera,
+  house,
+  foliage,
+  onStep: (surf, strength) => {
+    if (generatedSound) audio.playStep(surf, strength);
+  },
+  onInteract: (kind) => {
+    if (kind === 'swing') {
+      if (generatedSound) [0.42, 0.58, 0.72].forEach((h, i) => setTimeout(() => audio.pluck(h, 0.45), i * 160));
+      ui.toast('The swing sways in the breeze', 2000);
+    } else if (kind === 'chair') {
+      if (generatedSound) audio.pluck(0.32, 0.35);
+      ui.toast('Resting by the window', 2200);
+    } else if (kind === 'bench') {
+      if (generatedSound) audio.pluck(0.52, 0.4);
+      ui.toast('Overlooking the endless tide', 2200);
+    }
+  },
+  onRipple: (x, z) => {
+    addRipple(x, z, 1.3);
+    if (generatedSound) audio.pluck(0.35 + Math.random() * 0.45, clock.mode === 'album' ? 0.35 : 0.65);
+  },
+  onPrompt: (text) => ui.setPrompt(text),
+});
+
+function setExplore(on, landmark = null) {
+  if (phase === 'end' && on) restartFromEnd(false);
+  explore = on;
+  player.setEnabled(on, on && !landmark ? camera : null);
+  if (on && landmark) player.teleportTo(landmark);
+  ui.setMode(on);
+  if (!on) {
+    snap = true;
+    ui.setPrompt(null);
+  }
+  ui.wake();
+}
+
 // ---------------------------------------------------------------- UI
 const ui = createUI({
   onSeek: (s) => {
@@ -113,7 +163,8 @@ const ui = createUI({
   getScore: getUserScore,
   setScore: (s) => setUserScore(s),
   currentMood: () => currentMoodName(clock.time),
-  onPanel: (name, was) => {
+  onPanel: (name) => {
+    if (name && document.pointerLockElement === canvas) document.exitPointerLock?.();
     if (name === 'moods') {
       free = true;
       resumeAfterFree = clock.playing;
@@ -142,12 +193,21 @@ const ui = createUI({
     if (document.fullscreenElement) document.exitFullscreen();
     else document.documentElement.requestFullscreen?.();
   },
+  onToggleMode: () => {
+    const next = !explore;
+    setExplore(next);
+    ui.toast(next ? 'Explore mode · ZQSD/WASD to walk, click to look' : 'Cinema mode · Following the tide', 3200);
+  },
+  onTravel: (lm) => {
+    setExplore(true, lm);
+    ui.toast(`${lm.label} · ${lm.jp}`, 2400);
+  },
 });
 
-function begin(withAlbum, fromT = 0) {
+function begin(withAlbum, fromT = 0, startExplore = false) {
   audio.unlock();
   phase = 'journey';
-  journeyAge = 0;
+  journeyAge = startExplore ? 99 : 0;
   document.getElementById('intro').classList.add('gone');
   ui.showHud(true);
   if (withAlbum) {
@@ -160,11 +220,16 @@ function begin(withAlbum, fromT = 0) {
     clock.startDrift(fromT);
     if (generatedSound) audio.setSea(true);
   }
+  if (startExplore) {
+    setExplore(true, LANDMARKS[0]);
+    ui.toast('Explore mode · ZQSD / WASD to walk · Click to look around', 4400);
+  }
   ui.wake();
 }
 
 function endJourney() {
   if (phase !== 'journey') return;
+  if (explore) setExplore(false);
   phase = 'end';
   ui.showEnd(true);
   ui.showHud(false);
@@ -184,8 +249,6 @@ function restartFromEnd(play) {
   snap = true;
 }
 
-// Where embedded players are not allowed (e.g. a sandboxed preview), the album opens on
-// YouTube in a new tab and the sea starts at the same moment, without its generated sound.
 if (window.__NO_EMBED) {
   const btn = document.getElementById('btn-album');
   const link = document.createElement('a');
@@ -206,50 +269,62 @@ if (window.__NO_EMBED) {
 } else {
   document.getElementById('btn-album').addEventListener('click', () => begin(true));
 }
+document.getElementById('btn-explore')?.addEventListener('click', () => begin(false, 28, true));
 document.getElementById('btn-drift').addEventListener('click', () => begin(false));
+document.getElementById('btn-end-explore')?.addEventListener('click', () => {
+  restartFromEnd(false);
+  clock.seek(2320);
+  clock.play();
+  setExplore(true, LANDMARKS[0]);
+});
 
-// keyboard
+// keyboard shortcuts (respecting Explore mode movement keys!)
 addEventListener('keydown', (e) => {
   if (e.target.closest && e.target.closest('textarea, input')) return;
   if (phase === 'intro') return;
   const k = e.key.toLowerCase();
-  if (k === ' ') {
+  if (k === 'v' || e.code === 'Tab') {
     e.preventDefault();
-    clock.toggle();
-  } else if (k === 'arrowright') {
-    clock.seek(clock.time + 10);
-    snap = true;
-  } else if (k === 'arrowleft') {
-    clock.seek(clock.time - 10);
-    snap = true;
-  } else if (k === 'm') ui.panel === 'moods' ? ui.closePanel() : ui.openPanel('moods');
-  else if (k === 's') ui.panel === 'score' ? ui.closePanel() : ui.openPanel('score');
-  else if (k === 'a') ui.panel === 'about' ? ui.closePanel() : ui.openPanel('about');
+    const next = !explore;
+    setExplore(next);
+    ui.toast(next ? 'Explore mode · ZQSD/WASD to walk, click to look' : 'Cinema mode · Following the tide', 3000);
+    return;
+  }
+  if (k === 'p') {
+    ui.panel === 'places' ? ui.closePanel() : ui.openPanel('places');
+    return;
+  }
+  if (k === 'm') ui.panel === 'moods' ? ui.closePanel() : ui.openPanel('moods');
+  else if (k === 's' && !explore) ui.panel === 'score' ? ui.closePanel() : ui.openPanel('score');
+  else if (k === 'a' && !explore) ui.panel === 'about' ? ui.closePanel() : ui.openPanel('about');
   else if (k === 'escape') ui.closePanel();
   else if (k === 'f') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
   else if (/^[1-8]$/.test(k)) {
     clock.seek(TRACKS[Number(k) - 1].start);
     snap = true;
+  } else if (k === 'k') {
+    clock.toggle();
+  } else if (!explore) {
+    if (k === ' ') {
+      e.preventDefault();
+      clock.toggle();
+    } else if (k === 'arrowright') {
+      clock.seek(clock.time + 10);
+      snap = true;
+    } else if (k === 'arrowleft') {
+      clock.seek(clock.time - 10);
+      snap = true;
+    }
   }
 });
 
-// ---------------------------------------------------------------- ripples (harp notes on the water)
-let ripIdx = 0;
-function addRipple(x, z, strength = 1) {
-  U.uRipples.value[ripIdx].set(x, z, U.uTime.value, strength);
-  ripIdx = (ripIdx + 1) % U.uRipples.value.length;
-}
-
+// ---------------------------------------------------------------- Cinema water click & Tayutai hold
 const raycaster = new THREE.Raycaster();
 const waterPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 let pointerHeld = false;
 canvas.addEventListener('pointerdown', (e) => {
   pointerHeld = true;
-  if (phase === 'intro') return;
-  if (!seaVisible) {
-    if (generatedSound) audio.pluck(1 - e.clientY / innerHeight, clock.mode === 'album' ? 0.35 : 0.6);
-    return;
-  }
+  if (phase === 'intro' || explore) return;
   const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
   const hit = new THREE.Vector3();
@@ -327,11 +402,9 @@ function applyMood(m) {
   U.uFogDensity.value = m.fogDensity;
 }
 
-// compass blend
 function compassMood(out) {
   copyMood(out, preset('cover'));
   if (!compass) return out;
-  // weighted sum, built incrementally as a chain of lerps
   let acc = compass.centre;
   COMPASS.forEach((c, i) => {
     const w = compass.weights[i];
@@ -360,20 +433,26 @@ function compassShot(out) {
   return out;
 }
 
-// ---------------------------------------------------------------- debug / capture params
+// ---------------------------------------------------------------- debug / capture / direct-link params
 const forced = {
   t: params.has('t') ? Number(params.get('t')) : null,
   mood: params.get('mood'),
   shot: params.get('shot'),
+  mode: params.get('mode'),
+  place: params.get('place'),
 };
 if (params.get('ui') === '0') document.body.classList.add('no-ui');
-if (forced.t !== null) {
+if (forced.t !== null || forced.mode === 'explore' || forced.place) {
   document.getElementById('intro').classList.add('gone');
   phase = 'journey';
   journeyAge = 99;
-  clock.startDrift(forced.t);
+  clock.startDrift(forced.t !== null ? forced.t : 35);
   if (params.has('still')) clock.pause();
   if (params.get('ui') !== '0') ui.showHud(true);
+  if (forced.mode === 'explore' || forced.place) {
+    const lm = LANDMARKS.find((x) => x.id === forced.place) || LANDMARKS[0];
+    setExplore(true, lm);
+  }
 }
 
 // ---------------------------------------------------------------- loop
@@ -385,39 +464,23 @@ let noteTimer = 0;
 let firstFrame = true;
 let lastCut = -1;
 let snapCam = true;
-let seaVisible = true;
-const dreamTarget = new THREE.Vector3();
-function placeDreamCamera(w, pose) {
-  if (!pose) return;
-  const c = w.camera;
-  c.position.copy(pose.pos);
-  c.position.x += Math.sin(elapsed * 0.13) * 0.12;
-  c.position.y += Math.sin(elapsed * 0.19) * 0.06;
-  dreamTarget.copy(pose.target);
-  dreamTarget.y += Math.sin(elapsed * 0.11) * 0.15;
-  c.lookAt(dreamTarget);
-  if (pose.roll) c.rotateZ(THREE.MathUtils.degToRad(pose.roll));
-  if (Math.abs(c.fov - pose.fov) > 0.01) {
-    c.fov = pose.fov;
-    c.updateProjectionMatrix();
-  }
-}
 const lightsTexts = () => loadLights().map((l) => l.text);
 
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
-  last = now;
+  const dt = Math.max(0, Math.min(0.05, (now - last) / 1000));
+  last = Math.max(last, now);
   elapsed += dt;
   const t = phase === 'intro' ? 0 : clock.update(dt, elapsed);
   journeyAge += dt;
 
-  // --- what the sea should feel like, and where we are looking
+  // --- mood & cinema camera choreography
   let dir = null;
+  let flash = 0;
   shotTarget.roll = 0;
   if (phase === 'intro') {
     copyMood(target, preset('cover'));
     target.glitter = 1.1;
-    target.vignette = 0.8;
+    target.vignette = 0.78;
     shotTarget.pos.set(...SHOTS.cover.pos);
     shotTarget.target.set(...SHOTS.cover.target);
     shotTarget.fov = SHOTS.cover.fov;
@@ -428,13 +491,14 @@ function frame(now) {
     const tt = phase === 'end' ? ALBUM_END - 0.1 : t;
     moodAt(tt, target);
     dir = cameraAt(tt);
-    const sp = dir.poses.sea;
+    const sp = dir.flash > 0 ? dir.poses['flash:' + dir.flashWorld] : dir.poses.sea;
     if (sp) {
       shotTarget.pos.copy(sp.pos);
       shotTarget.target.copy(sp.target);
       shotTarget.fov = sp.fov;
       shotTarget.roll = sp.roll;
     }
+    if (dir.flash > 0 && !explore) flash = dir.flash;
     if (dir.cut !== lastCut) {
       lastCut = dir.cut;
       snapCam = true;
@@ -443,19 +507,13 @@ function frame(now) {
   if (forced.mood) copyMood(target, preset(forced.mood));
   if (forced.shot && SHOTS[forced.shot]) {
     const fs = SHOTS[forced.shot];
-    const fw = worldOf(forced.shot);
-    if (fw === 'sea') {
-      shotTarget.pos.set(...fs.pos);
-      shotTarget.target.set(...fs.target);
-      shotTarget.fov = fs.fov;
-      shotTarget.roll = fs.roll || 0;
-      dir = null;
-    } else {
-      dir = { world: fw, prev: null, mix: 1, flash: 0, poses: { [fw]: { pos: new THREE.Vector3(...fs.pos), target: new THREE.Vector3(...fs.target), fov: fs.fov, roll: fs.roll || 0 } } };
-    }
+    shotTarget.pos.set(...fs.pos);
+    shotTarget.target.set(...fs.target);
+    shotTarget.fov = fs.fov;
+    shotTarget.roll = fs.roll || 0;
   }
 
-  // smoothing (snap after seeks and on cuts)
+  // smoothing
   const km = snap ? 1 : 1 - Math.exp(-dt * (free ? 1.6 : 2.5));
   const kc = snap || snapCam ? 1 : 1 - Math.exp(-dt * (free ? 0.9 : 2.0));
   lerpMood(mood, copyMood(tmpMood, mood), target, km);
@@ -466,61 +524,48 @@ function frame(now) {
   snap = false;
   snapCam = false;
 
-  // --- the sea camera, with a slow breathing drift
-  const drift = 1 + mood.waveHeight * 0.4;
-  camera.position.copy(shot.pos);
-  camera.position.x += Math.sin(elapsed * 0.071) * 1.4 * drift;
-  camera.position.y += Math.sin(elapsed * 0.113) * 0.5 * drift;
-  camera.position.z += Math.cos(elapsed * 0.053) * 1.2 * drift;
-  if (shot.pos.y > 0.6) {
-    const surf = waveHeightAt(camera.position.x, camera.position.z);
-    const minY = surf + 1.1;
-    if (camera.position.y < minY) camera.position.y += (minY - camera.position.y) * 0.85;
-  }
-  camTarget.copy(shot.target);
-  camTarget.y += Math.sin(elapsed * 0.09) * 1.5;
-  camera.lookAt(camTarget);
-  if (shot.roll) camera.rotateZ(THREE.MathUtils.degToRad(shot.roll));
-  if (Math.abs(camera.fov - shot.fov) > 0.01) {
-    camera.fov = shot.fov;
-    camera.updateProjectionMatrix();
+  // --- camera placement: EITHER free first-person Explore OR choreographed Cinema
+  if (explore && phase === 'journey') {
+    player.update(dt);
+  } else {
+    const drift = 1 + mood.waveHeight * 0.35;
+    const isInterior = house.isInside(shot.pos);
+    const dScale = isInterior ? 0.08 : 1.0;
+    camera.position.copy(shot.pos);
+    camera.position.x += Math.sin(elapsed * 0.071) * 1.1 * drift * dScale;
+    camera.position.y += Math.sin(elapsed * 0.113) * 0.4 * drift * dScale;
+    camera.position.z += Math.cos(elapsed * 0.053) * 0.9 * drift * dScale;
+    if (shot.pos.y > 0.6 && !isInterior) {
+      const surf = waveHeightAt(camera.position.x, camera.position.z);
+      const minY = surf + 1.1;
+      if (camera.position.y < minY) camera.position.y += (minY - camera.position.y) * 0.85;
+    }
+    camTarget.copy(shot.target);
+    camTarget.y += Math.sin(elapsed * 0.09) * 1.2 * dScale;
+    camera.lookAt(camTarget);
+    if (shot.roll) camera.rotateZ(THREE.MathUtils.degToRad(shot.roll));
+    if (Math.abs(camera.fov - shot.fov) > 0.01) {
+      camera.fov = shot.fov;
+      camera.updateProjectionMatrix();
+    }
   }
   sky.position.copy(camera.position);
 
-  // --- which world(s) are on screen
-  let curWorld = worlds.sea;
-  let prevWorld = null;
-  let mixW = 1;
-  let flash = 0;
-  if (dir) {
-    if (dir.flash > 0) {
-      curWorld = worlds[dir.flashWorld];
-      flash = dir.flash;
-      placeDreamCamera(curWorld, dir.poses['flash:' + dir.flashWorld]);
-    } else {
-      curWorld = worlds[dir.world];
-      if (dir.prev) {
-        prevWorld = worlds[dir.prev];
-        mixW = dir.mix;
-      }
-      if (curWorld !== worlds.sea) placeDreamCamera(curWorld, dir.poses[dir.world]);
-      if (prevWorld && prevWorld !== worlds.sea) placeDreamCamera(prevWorld, dir.poses[dir.prev]);
-    }
+  // --- underwater state & splash audio/FX
+  const under = camera.position.y < -0.05;
+  if (firstFrame) wasUnder = under;
+  if (under !== wasUnder && phase !== 'intro') {
+    splash = 1;
+    if (generatedSound) audio.playSplash();
   }
-  for (const w of [curWorld, prevWorld]) if (w && w.update) w.update(dt, mood, elapsed);
-  post.worldPass.cur = curWorld;
-  post.worldPass.prev = prevWorld;
-  post.worldPass.mix = mixW;
-  seaVisible = curWorld === worlds.sea || prevWorld === worlds.sea;
-
-  const under = camera.position.y < 0;
-  if (under !== wasUnder && phase !== 'intro') splash = 1;
   wasUnder = under;
-  splash = Math.max(0, splash - dt * 1.1);
+  if (splash > 0) splash = Math.max(0, splash - dt * 1.1);
   U.uUnderwater.value = under ? 1 : 0;
   U.uDepth.value = Math.max(0, -camera.position.y);
+  audio.setUnderwater(under);
+  audio.setMoodScale(mood);
 
-  // --- uniforms
+  // --- uniforms & living world updates
   U.uTime.value = elapsed;
   U.uWaveTime.value += dt * mood.waveSpeed;
   U.uCloudTime.value += dt * mood.cloudSpeed;
@@ -528,13 +573,15 @@ function frame(now) {
   camera.getWorldDirection(fwd);
   U.uTrembleCenter.value.set(camera.position.x + fwd.x * 55, camera.position.z + fwd.z * 55);
 
+  foliage.update(dt, mood, elapsed, camera.position, explore);
+  house.update && house.update(elapsed, mood);
   weather.update(camera, mood);
   lights.update(camera, mood, dt);
   photos.update(camera, mood);
   rays.update(camera, mood);
 
   // --- automatic harp rings & generated harp
-  if (phase !== 'intro' && !under && seaVisible) {
+  if (phase !== 'intro' && !under) {
     const rate = mood.ripples * 0.42;
     if (Math.random() < rate * dt) {
       const d = 30 + Math.random() * 220;
@@ -553,14 +600,13 @@ function frame(now) {
     }
   }
 
-  // --- the light you try to keep (Tayutai)
-  const holdHint0 = phase === 'journey' ? updateHold(t, dt) : null;
-  const holdHint = seaVisible ? holdHint0 : null;
+  // --- Tayutai hold interaction (in Cinema mode)
+  const holdHint = phase === 'journey' && !explore ? updateHold(t, dt) : null;
 
-  // --- cover frame
+  // --- cover frame (hidden during Explore mode so you're never boxed in)
   let coverVis = 0;
   let coverOpen = 1;
-  if (phase === 'journey' && !free) {
+  if (phase === 'journey' && !free && !explore) {
     const closeStart = ALBUM_END - 22;
     if (t < 24) {
       coverVis = Math.min(1, journeyAge / 1.2);
@@ -575,7 +621,7 @@ function frame(now) {
   }
   ui.setCover(coverVis, coverOpen);
 
-  // --- text
+  // --- text overlays
   if (phase === 'journey' && !free) {
     const tr = trackAt(t);
     const local = t - tr.start;
@@ -600,7 +646,14 @@ function frame(now) {
     if (phase === 'journey') ui.setTime(t, clock.playing);
   }
 
-  post.apply(mood, { time: elapsed, fade: phase === 'intro' ? 0.35 : 0, splash: seaVisible ? splash : 0, underwater: under && curWorld === worlds.sea ? 1 : 0, flash });
+  post.apply(mood, {
+    time: elapsed,
+    fade: phase === 'intro' ? 0.32 : 0,
+    splash,
+    underwater: under ? 1 : 0,
+    flash,
+    moonDir: U.uMoonDir.value,
+  });
   post.render();
 
   if (firstFrame) {
@@ -608,26 +661,17 @@ function frame(now) {
     const l = document.getElementById('loading');
     if (l) l.textContent = '';
     document.body.classList.add('ready');
-    // compile the memory worlds' shaders ahead of time, so their first appearance doesn't stutter
-    setTimeout(() => {
-      for (const w of [worlds.garden, worlds.path, worlds.room]) {
-        try {
-          w.update(0, mood, elapsed);
-          (renderer.compileAsync ? renderer.compileAsync(w.scene, w.camera) : Promise.resolve(renderer.compile(w.scene, w.camera))).catch(() => {});
-        } catch (err) {
-          console.warn('[worlds] precompile failed', err);
-        }
-      }
-    }, 300);
   }
   requestAnimationFrame(frame);
 }
 
-// score panel live refresh
 setInterval(() => ui.refreshScore(), 1000);
 
-// Expose a tiny hook for debugging in the console
-window.__tide = { clock, U, mood, camera, lights, renderer, scene, seek: (s) => (clock.seek(s), (snap = true)) };
+window.__tide = {
+  clock, U, mood, camera, lights, renderer, scene, player, post,
+  seek: (s) => (clock.seek(s), (snap = true)),
+  explore: (on, place) => setExplore(on, place ? LANDMARKS.find((x) => x.id === place) : null),
+};
 
 ui.setSoundButton(generatedSound);
 requestAnimationFrame(frame);

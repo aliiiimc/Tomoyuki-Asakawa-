@@ -1,9 +1,12 @@
-// Shared GLSL. Declarations of shared uniforms live here so every shader agrees.
+// Shared GLSL: noise, atmospheric sky, painterly clouds, lighting & fog.
+// Every shader in the unified world spreads U from engine/uniforms.js so the
+// sea, terrain, pines, meadow, path, and coastal house breathe as one painting.
 
 export const NOISE = /* glsl */ `
 float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float hash13(vec3 p3){ p3 = fract(p3 * .1031); p3 += dot(p3, p3.zyx + 31.32); return fract((p3.x + p3.y) * p3.z); }
 vec2 hash22(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
+
 float vnoise(vec2 p){
   vec2 i = floor(p), f = fract(p);
   vec2 u = f * f * (3. - 2. * f);
@@ -29,7 +32,7 @@ uniform float uTime, uCloudTime;
 uniform vec3 uSkyTop, uSkyHorizon, uGlow, uMoonColor, uWaterDeep, uWaterLight, uFogColor, uLand;
 uniform vec3 uMoonDir;
 uniform float uMoonSize, uMoonVisible, uCloudCover, uCloudDark, uCloudBreak, uStars;
-uniform float uFogDensity, uUnderwater, uDepth;
+uniform float uFogDensity, uUnderwater, uDepth, uWind, uRain, uSnow;
 `;
 
 export const SKY = /* glsl */ `
@@ -40,68 +43,103 @@ float towardLight(vec3 d){
 
 vec3 skyGradient(vec3 d){
   float y = max(d.y, 0.0);
-  vec3 col = mix(uSkyHorizon, uSkyTop, pow(y, 0.6));
+  // Three-band painterly sky: misty horizon -> mid twilight -> deep zenith
+  vec3 mid = mix(uSkyHorizon, uSkyTop, 0.42);
+  vec3 col = mix(uSkyHorizon, mid, smoothstep(0.0, 0.24, y));
+  col = mix(col, uSkyTop, smoothstep(0.18, 0.85, y));
+
   float md = max(dot(d, uMoonDir), 0.0);
   float tl = towardLight(d);
-  col += uGlow * exp(-y * 22.0) * (0.04 + 0.3 * pow(tl, 6.0));
+  // Broad horizon luminescence (Whistler / Shinkai band)
+  col += uGlow * exp(-y * 16.0) * (0.045 + 0.28 * pow(tl, 5.0));
+  col += uGlow * exp(-y * 4.5) * 0.06 * pow(tl, 3.0);
+
   float vis = 0.35 + 0.65 * uMoonVisible;
-  col += uGlow * (pow(md, 28.0) * 0.012 + pow(md, 220.0) * 0.1) * vis;
-  col += uMoonColor * pow(md, 900.0) * 0.5 * vis;
+  col += uGlow * (pow(md, 18.0) * 0.025 + pow(md, 140.0) * 0.12) * vis;
+  col += uMoonColor * pow(md, 700.0) * 0.45 * vis;
   return col;
 }
 
-// colour of distant water / haze in a given horizontal direction
 vec3 fogTint(vec3 d){
-  return uFogColor + uGlow * 0.1 * pow(towardLight(d), 8.0);
+  float tl = towardLight(d);
+  return uFogColor + uGlow * 0.14 * pow(tl, 6.0);
 }
 
-float cloudDensity(vec3 d){
-  if (d.y <= 0.0) return 0.;
-  vec2 uv = d.xz / (d.y + 0.1) * 0.75;
-  vec2 w = vec2(uCloudTime * 0.018, uCloudTime * 0.005);
-  float n = fbm(uv * 1.2 + w);
-  n = n * 0.72 + 0.28 * fbm(uv * 3.3 - w * 1.9);
-  float cov = smoothstep(1.02 - uCloudCover, 1.02 - uCloudCover + 0.42, n + 0.18);
-  float md = max(dot(d, uMoonDir), 0.);
-  cov *= 1.0 - uCloudBreak * smoothstep(0.86, 0.985, md);
-  return cov * smoothstep(0.0, 0.03, d.y);
+// Layered volumetric-feel painterly clouds with illuminated silver/gold rims
+vec2 cloudSample(vec3 d){
+  if (d.y <= 0.002) return vec2(0.0);
+  float h = d.y + 0.12;
+  vec2 uv = d.xz / h * 0.68;
+  vec2 w = vec2(uCloudTime * 0.016, uCloudTime * 0.004);
+
+  // Domain warp for organic painterly brushstroke billowing
+  vec2 warp = vec2(fbm3(uv * 0.9 + w * 0.7), fbm3(uv * 0.9 - w * 0.5 + 4.2));
+  vec2 uvw = uv + (warp - 0.5) * 0.45;
+
+  float base = fbm(uvw * 1.15 + w);
+  float detail = fbm3(uvw * 3.1 - w * 1.4);
+  float n = base * 0.72 + detail * 0.28;
+
+  // Offset sample toward the light source for fake self-shadowing / lit rims (Shinkai look)
+  vec2 lightOff = normalize(uMoonDir.xz + 1e-4) * 0.09;
+  float nLit = fbm((uvw + lightOff) * 1.15 + w) * 0.72 + detail * 0.28;
+
+  float cov = smoothstep(1.0 - uCloudCover * 0.96, 1.38 - uCloudCover * 0.85, n + 0.18);
+  float md = max(dot(d, uMoonDir), 0.0);
+  cov *= 1.0 - uCloudBreak * smoothstep(0.84, 0.985, md);
+  cov *= smoothstep(0.0, 0.055, d.y);
+
+  // Positive edge = cloud side facing the moon/sun
+  float litRim = clamp((n - nLit) * 3.6 + 0.35, 0.0, 1.0);
+  return vec2(cov, litRim);
 }
 
 vec3 starField(vec3 d){
   if (uStars <= 0.001 || d.y < -0.02) return vec3(0.);
   vec3 acc = vec3(0.);
   for (int l = 0; l < 2; l++){
-    float sc = l == 0 ? 160.0 : 70.0;
+    float sc = l == 0 ? 175.0 : 75.0;
     vec3 p = d * sc;
     vec3 c = floor(p);
     float h = hash13(c + float(l) * 17.0);
-    float th = l == 0 ? 0.972 : 0.992;
+    float th = l == 0 ? 0.972 : 0.991;
     if (h > th){
       vec3 o = vec3(hash13(c + 1.3), hash13(c + 2.7), hash13(c + 5.1)) * 0.6 + 0.2;
       float r = length(fract(p) - o);
       float tw = 0.55 + 0.45 * sin(uTime * (0.7 + h * 2.3) + h * 61.0);
-      float b = smoothstep(0.32, 0.0, r) * tw * ((h - th) / (1.0 - th) * 0.8 + 0.2);
-      acc += b * (l == 0 ? vec3(0.85, 0.9, 1.0) : vec3(1.0, 0.95, 0.88) * 1.6);
+      float b = smoothstep(0.32, 0.0, r) * tw * ((h - th) / (1.0 - th) * 0.85 + 0.15);
+      acc += b * (l == 0 ? vec3(0.84, 0.91, 1.0) : vec3(1.0, 0.95, 0.86) * 1.6);
     }
   }
-  return acc * uStars * smoothstep(-0.02, 0.2, d.y);
+  // Faint starry haze band (Milky Way mist)
+  float band = exp(-pow(d.x * 0.65 - d.y * 0.75 + 0.22, 2.0) * 14.0);
+  float neb = fbm3(d.xz * 4.0 + d.y * 3.0) * band * 0.08;
+  acc += vec3(0.55, 0.66, 0.85) * neb;
+  return acc * uStars * smoothstep(-0.02, 0.18, d.y);
 }
 
 vec3 skyColor(vec3 d, bool withClouds){
   vec3 col = skyGradient(d);
   float md = dot(d, uMoonDir);
   float r = uMoonSize * 0.01745;
-  float disc = smoothstep(cos(r), cos(r * 0.8), md);
+  float disc = smoothstep(cos(r), cos(r * 0.78), md);
   col += starField(d) * (1.0 - disc);
-  col = mix(col, uMoonColor * 1.8, disc * uMoonVisible);
+  // Luminous moon disc with gentle atmospheric corona
+  col = mix(col, uMoonColor * 1.65, disc * uMoonVisible);
   if (withClouds){
-    float c = cloudDensity(d);
+    vec2 cl = cloudSample(d);
+    float c = cl.x;
+    float rim = cl.y;
     float mdp = max(md, 0.);
-    vec3 body = mix(uSkyTop * 0.7, uSkyHorizon * 0.62, smoothstep(0.45, 0.0, d.y)) * (1.0 - uCloudDark * 0.65);
-    vec3 cc = body + uGlow * (pow(mdp, 120.0) * 0.6 + pow(mdp, 40.0) * 0.035) * (1.0 - uCloudDark * 0.7);
-    col = mix(col, cc, c * 0.94);
+    vec3 shadowCol = mix(uSkyTop * 0.52, uSkyHorizon * 0.48, smoothstep(0.55, 0.0, d.y)) * (1.0 - uCloudDark * 0.55);
+    vec3 litCol = mix(uSkyHorizon * 0.88, uGlow * 0.72, 0.45) * (1.0 - uCloudDark * 0.4);
+    vec3 cc = mix(shadowCol, litCol, rim * 0.75 + 0.15);
+    // Silver lining around moon/sun
+    float silver = (pow(mdp, 90.0) * 0.55 + pow(mdp, 24.0) * 0.08) * (1.0 - uCloudDark * 0.55);
+    cc += uGlow * silver * (0.4 + 0.8 * rim);
+    col = mix(col, cc, c * 0.92);
   }
-  if (d.y < 0.0) col = mix(col, fogTint(d), smoothstep(0.0, -0.04, d.y));
+  if (d.y < 0.0) col = mix(col, fogTint(d), smoothstep(0.0, -0.05, d.y));
   return col;
 }
 `;
@@ -111,12 +149,61 @@ vec3 applyFog(vec3 col, vec3 wpos){
   vec3 dv = wpos - cameraPosition;
   float dist = length(dv);
   if (uUnderwater > 0.5){
-    float f = 1.0 - exp(-dist * 0.016);
-    float depthLight = exp(-max(-wpos.y, 0.0) * 0.010);
-    vec3 fc = uFogColor * exp(-uDepth * 0.011) * (0.55 + 0.45 * depthLight);
+    float f = 1.0 - exp(-dist * 0.017);
+    float depthLight = exp(-max(-wpos.y, 0.0) * 0.011);
+    vec3 fc = uFogColor * exp(-uDepth * 0.011) * (0.52 + 0.48 * depthLight);
     return mix(col, fc, f);
   }
-  float f = 1.0 - exp(-pow(dist * uFogDensity, 1.35));
+  // Height-modulated coastal mist: thicker near water & valleys, clearer high up
+  float heightMist = exp(-max(wpos.y, 0.0) * 0.014);
+  float dens = uFogDensity * (0.72 + 0.48 * heightMist);
+  float f = 1.0 - exp(-pow(dist * dens, 1.32));
   return mix(col, fogTint(normalize(dv)), clamp(f, 0.0, 1.0));
+}
+`;
+
+// Unified painterly shading model (Ghibli x Shinkai x Whistler):
+// Soft wrapped diffuse + sky/ground hemisphere bounce + moonlight rim + wet sheen + snow cap.
+export const PAINTERLY_LIGHT = /* glsl */ `
+vec3 painterlyLight(vec3 albedo, vec3 N, vec3 V, float roughness, float translucency, float ao){
+  // Half-Lambert wrap for soft painterly shadow rolloff
+  float ndl = dot(N, uMoonDir);
+  float diff = clamp(ndl * 0.55 + 0.45, 0.0, 1.0);
+  diff = smoothstep(0.08, 0.95, diff) * (0.28 + 0.72 * max(ndl, 0.0));
+
+  // Rich chromatic shadows from sky dome & coastal bounce
+  vec3 ambTop = uSkyHorizon * 0.34 + uSkyTop * 0.28 + uGlow * 0.06;
+  vec3 ambBot = uWaterDeep * 0.42 + uLand * 0.45;
+  vec3 ambient = mix(ambBot, ambTop, N.y * 0.5 + 0.5) * ao;
+
+  // Direct moonlight / golden hour sunlight
+  float moonStr = (0.32 + 0.78 * uMoonVisible) * (1.0 - uCloudCover * 0.42 * (1.0 - uCloudBreak));
+  vec3 direct = (uMoonColor * 0.62 + uGlow * 0.38) * diff * moonStr;
+
+  // Painterly Fresnel rim light catching grazing edges of pines, rocks & architecture
+  float ndv = dot(N, V);
+  float fres = pow(1.0 - clamp(ndv, 0.0, 1.0), 3.2) * smoothstep(-0.08, 0.28, ndv);
+  float rimAlign = smoothstep(-0.2, 0.85, dot(-V, uMoonDir) * 0.5 + 0.5);
+  vec3 rim = uGlow * fres * rimAlign * (0.14 + 0.22 * uMoonVisible) * (1.0 - roughness * 0.5);
+
+  // Backlit subsurface scattering (leaves, grass, petals, curtains)
+  vec3 sss = vec3(0.0);
+  if (translucency > 0.01){
+    float back = pow(max(dot(-V, uMoonDir), 1e-4), 3.0);
+    sss = albedo * (uGlow * 0.65 + uMoonColor * 0.35) * back * translucency * (0.35 + 0.85 * uMoonVisible);
+  }
+
+  // Wet rain sheen & waxed wood specular
+  vec3 spec = vec3(0.0);
+  float wet = uRain * (1.0 - uSnow * 0.8);
+  if (wet > 0.01 || roughness < 0.65){
+    vec3 H = normalize(uMoonDir + V + vec3(0.0, 1e-4, 0.0));
+    float shin = mix(14.0, 96.0, clamp(1.0 - roughness + wet * 0.5, 0.0, 1.0));
+    float ndh = max(dot(N, H), 0.0);
+    float s = ndh > 0.0 ? pow(ndh, shin) : 0.0;
+    spec = uWaterLight * s * (0.08 * (1.0 - roughness) + wet * 0.28);
+  }
+
+  return albedo * (ambient + direct) + rim + sss + spec;
 }
 `;

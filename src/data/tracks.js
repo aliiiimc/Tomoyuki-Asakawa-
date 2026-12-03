@@ -25,7 +25,7 @@ export const TRACKS = [
     credit: 'Composed by Tomoyuki Asakawa',
     moods: [
       [0, 'veil', 0],
-      [2, 'spring', 26],
+      [0.5, 'spring', 11],
       [140, 'hope', 50],
       [290, 'spring', 50],
     ],

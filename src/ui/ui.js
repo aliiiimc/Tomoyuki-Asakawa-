@@ -1,6 +1,7 @@
 import { TRACKS, ROMAN, ALBUM_END, fmtTime, trackAt } from '../data/tracks.js';
 import { ABOUT } from '../data/content.js';
 import { PRESETS, COMPASS, SCORE_PALETTE } from '../data/moods.js';
+import { LANDMARKS } from '../world/terrain.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -25,13 +26,15 @@ function saveLights(l) {
 
 export function createUI(h) {
   // h: handlers { onSeek, onToggle, onPanel(name|null), onCompass(weights), getTime, getScore, setScore,
-  //               currentMood, onRelease(text), onAgain, onSound, onFull }
+  //               currentMood, onRelease(text), onAgain, onSound, onFull, onToggleMode, onTravel }
   const mat = $('#mat');
   const voidEl = $('#void');
   const coverText = $('#cover-text');
   const titlecard = $('#titlecard');
   const whisper = $('#whisper');
   const hint = $('#hint');
+  const promptEl = $('#interact-prompt');
+  const modeBtn = $('#btn-mode');
   const hud = $('#hud');
   const panel = $('#panel');
   const body = $('.panel-body', panel);
@@ -153,6 +156,7 @@ export function createUI(h) {
 
   const playBtn = $('#btn-play');
   playBtn.addEventListener('click', () => h.onToggle());
+  modeBtn?.addEventListener('click', () => h.onToggleMode && h.onToggleMode());
   $('#btn-sound').addEventListener('click', () => h.onSound());
   $('#btn-full').addEventListener('click', () => h.onFull());
 
@@ -193,7 +197,7 @@ export function createUI(h) {
     panel.classList.add('open');
     panel.setAttribute('aria-hidden', 'false');
     document.querySelectorAll('.menu [data-panel]').forEach((b) => b.classList.toggle('active', b.dataset.panel === name));
-    ({ about: renderAbout, moods: renderMoods, score: renderScore, tide: renderTide })[name]();
+    ({ about: renderAbout, moods: renderMoods, score: renderScore, tide: renderTide, places: renderPlaces })[name]();
     h.onPanel(name);
   }
   function closePanel() {
@@ -204,6 +208,24 @@ export function createUI(h) {
     panel.setAttribute('aria-hidden', 'true');
     document.querySelectorAll('.menu [data-panel]').forEach((b) => b.classList.remove('active'));
     if (was) h.onPanel(null, was);
+  }
+
+  function renderPlaces() {
+    body.innerHTML = `<h2>Places</h2>
+      <p class="lead">One living coast — beach, pine hill, misty path, flower meadow, coastal room, and deep sea.</p>
+      <p>Choose a place to step into directly, or walk freely between them on foot and by sea.</p>
+      <div class="places-grid">${LANDMARKS.map((lm) => `<button class="place-card" data-place="${lm.id}"><span class="p-jp" lang="ja">${esc(lm.jp)}</span><span class="p-en">${esc(lm.label)}</span></button>`).join('')}</div>
+      <h3>Controls</h3>
+      <p class="muted"><strong>ZQSD / WASD / Arrows</strong> to walk · <strong>Shift</strong> to walk faster · <strong>Click &amp; Mouse</strong> to look around · <strong>Space / C</strong> to jump, swim &amp; dive underwater · <strong>E</strong> to push the swing or rest by the window · <strong>R</strong> for a harp ripple · <strong>V</strong> to toggle Cinema / Explore.</p>`;
+    body.querySelectorAll('[data-place]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const lm = LANDMARKS.find((x) => x.id === b.dataset.place);
+        if (lm && h.onTravel) {
+          h.onTravel(lm);
+          closePanel();
+        }
+      })
+    );
   }
 
   function renderAbout(tab = 'artist') {
@@ -426,6 +448,15 @@ export function createUI(h) {
     },
     setSoundButton(on) {
       $('#btn-sound').classList.toggle('off', !on);
+    },
+    setMode(explore) {
+      document.body.classList.toggle('explore', explore);
+      if (modeBtn) modeBtn.textContent = explore ? 'Cinema' : 'Explore';
+    },
+    setPrompt(text) {
+      if (!promptEl) return;
+      if (text) promptEl.textContent = text;
+      promptEl.classList.toggle('on', !!text);
     },
     toast,
     wake,

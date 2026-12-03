@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { U } from '../engine/uniforms.js';
-import { crest } from './land.js';
+import { crest, GARDEN_POS, terrainHeight } from '../world/terrain.js';
 
 // Additive glowing points. All motion is computed in the vertex shader from seeds.
 const glowFrag = /* glsl */ `
@@ -132,12 +132,20 @@ function points({ count, vert, color, attrs = {}, extraUniforms = {}, pixelRatio
 export function createLights(pixelRatio) {
   const group = new THREE.Group();
 
-  // fireflies hover around the pines on the crest
-  const FN = 260;
+  // fireflies hover around the pines on the crest AND across the garden meadow
+  const FN = 340;
   const base = new Float32Array(FN * 3);
   for (let i = 0; i < FN; i++) {
-    const c = crest(0.2 + Math.random() * 0.75);
-    base.set([c.x + (Math.random() - 0.5) * 10, c.y, c.z + Math.random() * 14 - 3], i * 3);
+    if (i < FN * 0.52) {
+      const c = crest(0.18 + Math.random() * 0.78);
+      base.set([c.x + (Math.random() - 0.5) * 14, c.y, c.z + Math.random() * 16 - 3], i * 3);
+    } else {
+      const a = Math.random() * Math.PI * 2;
+      const d = Math.sqrt(Math.random()) * 34;
+      const x = GARDEN_POS.x + Math.cos(a) * d;
+      const z = GARDEN_POS.z + Math.sin(a) * d;
+      base.set([x, terrainHeight(x, z) + 0.6, z], i * 3);
+    }
   }
   const fireflies = points({ count: FN, vert: firefliesVert, color: '#ffd98a', attrs: { aBase: [base, 3] }, pixelRatio });
   const sparks = points({ count: 700, vert: sparksVert, color: '#fff4dc', pixelRatio });

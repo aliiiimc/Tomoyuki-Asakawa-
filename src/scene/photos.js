@@ -118,7 +118,8 @@ export function createPhotos() {
   return {
     mesh,
     update(camera, mood) {
-      uniforms.uAmount.value = mood.photos * (U.uUnderwater.value > 0.5 ? 1 : 0);
+      const diveBoost = U.uUnderwater.value > 0.5 ? Math.max(0, Math.min(1, (-camera.position.y - 5) / 14)) * 0.72 : 0;
+      uniforms.uAmount.value = Math.max(mood.photos, diveBoost) * (U.uUnderwater.value > 0.5 ? 1 : 0);
       uniforms.uRise.value = mood.photosRise;
       uniforms.uAnchor.value.copy(camera.position);
       mesh.visible = uniforms.uAmount.value > 0.01;

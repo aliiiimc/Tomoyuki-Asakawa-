@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Endless Tide</title>
-    <meta name="description" content="A tribute to Tomoyuki Asakawa's Endless Tide (ゆくえなき夜に, 1993): eight pieces, one night on a dark sea." />
+    <meta name="description" content="A playable tribute to Tomoyuki Asakawa's Endless Tide (ゆくえなき夜に, 1993): eight pieces, one living coast on a dark sea." />
     <meta name="theme-color" content="#06090a" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23f3f1ea'/%3E%3Crect x='8' y='10' width='48' height='30' fill='%23122019'/%3E%3Crect x='14' y='22' width='38' height='2' fill='%23d8d4c2'/%3E%3Cpath d='M8 40 L56 26 L56 40Z' fill='%23050807'/%3E%3C/svg%3E" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -15,7 +15,7 @@
     />
   </head>
   <body>
-    <canvas id="gl" aria-label="A night sea, rendered live"></canvas>
+    <canvas id="gl" aria-label="A living night coast and sea, rendered live"></canvas>
 
     <!-- the cover: a white card with a window onto the living scene -->
     <div id="void" aria-hidden="true"></div>
@@ -32,12 +32,13 @@
         <p class="kicker">A tribute to Tomoyuki Asakawa · <span lang="ja">朝川朋之</span></p>
         <h1>Endless Tide</h1>
         <p class="jp" lang="ja">ゆくえなき夜に</p>
-        <p class="desc">Eight pieces. One night on a dark sea.<br />Forty-three minutes, from the first wave to the last.</p>
+        <p class="desc">Eight pieces. One living coast on a dark sea.<br />Watch the tide unfold, or walk the shore yourself.</p>
         <div class="choices">
           <button id="btn-album" class="primary">Listen with the album</button>
+          <button id="btn-explore">Explore the coast</button>
           <button id="btn-drift">Drift without music</button>
         </div>
-        <p class="note">Headphones, darkness, and a little time.</p>
+        <p class="note">Headphones, darkness, and a little time. Press V anytime to walk freely.</p>
         <p class="loading" id="loading">Preparing the sea…</p>
       </div>
     </section>
@@ -55,6 +56,15 @@
 
     <div id="whisper" aria-live="polite"></div>
     <div id="hint"></div>
+    <div id="interact-prompt" aria-live="polite"></div>
+    <div id="crosshair" aria-hidden="true"></div>
+    <div id="explore-bar" aria-hidden="true">
+      <span>ZQSD / WASD · Walk</span>
+      <span>Mouse · Look</span>
+      <span>Space / C · Swim &amp; Dive</span>
+      <span>R · Ripple</span>
+      <span>V · Cinema</span>
+    </div>
 
     <div id="yt-wrap" title="The album, via YouTube"><div id="yt"></div></div>
 
@@ -70,6 +80,8 @@
           <span class="now-time"></span>
         </div>
         <nav class="menu">
+          <button id="btn-mode" class="mode-pill" title="Switch between Explore and Cinema (V)">Explore</button>
+          <button data-panel="places">Places</button>
           <button data-panel="moods">Moods</button>
           <button data-panel="score">Score</button>
           <button data-panel="tide">Leave your tide</button>
@@ -94,6 +106,7 @@
       <p class="end-line">The tide has no destination.<br />It simply goes on.</p>
       <div class="choices">
         <button id="btn-again" class="primary">Begin again</button>
+        <button id="btn-end-explore">Walk the coast</button>
         <button data-panel="tide">Leave your tide</button>
         <button data-panel="about">About the album</button>
       </div>

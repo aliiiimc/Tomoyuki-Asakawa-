@@ -262,16 +262,16 @@ body.idle #hud.on { opacity: 0; pointer-events: none; }
 #btn-play.paused .i-play { display: block; }
 #btn-play.paused .i-pause { display: none; }
 #btn-sound.off { opacity: 0.35; }
-.now { display: flex; gap: 12px; align-items: baseline; min-width: 0; flex: 1; white-space: nowrap; overflow: hidden; }
+.now { display: flex; gap: 11px; align-items: baseline; min-width: 195px; flex: 1 0 auto; white-space: nowrap; overflow: hidden; }
 .now-num { font-size: 0.8rem; letter-spacing: 0.3em; color: var(--ink-dim); }
 .now-title { font-family: var(--jp); font-size: 1rem; letter-spacing: 0.12em; }
 .now-time { font-size: 0.9rem; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
-.menu { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.menu { display: flex; gap: 3px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 .menu button:not(.icon) {
-  font-size: 0.92rem;
-  letter-spacing: 0.14em;
+  font-size: 0.88rem;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  padding: 6px 10px;
+  padding: 6px 8px;
   color: var(--ink-dim);
   border-radius: 6px;
 }
@@ -408,11 +408,12 @@ input:focus { outline: none; border-color: var(--ink-dim); }
   bottom: 9vh;
   text-align: center;
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
   transition: opacity 2.5s var(--ease);
   padding: 0 16px;
 }
-#end.on { opacity: 1; pointer-events: auto; }
+#end.on { opacity: 1; visibility: visible; pointer-events: auto; }
 .end-line { font-style: italic; font-size: clamp(1.2rem, 2.4vw, 1.7rem); line-height: 1.5; color: var(--mat-ink); margin-bottom: 1.4rem; }
 #end .choices button { border-color: rgba(42, 43, 41, 0.35); color: var(--mat-ink); }
 #end .choices button.primary { background: #1f201e; color: var(--mat); }
@@ -463,24 +464,130 @@ body.no-ui #toast { display: none; }
   body.panel-open #titlecard { opacity: 0; }
 }
 
-/* a soft shadow behind the title card so it reads over bright water */
+/* a soft shadow behind the title card so it reads over bright water & mist */
 #titlecard::before {
   content: '';
   position: absolute;
-  inset: -18% -14% -18% -30%;
-  background: radial-gradient(ellipse at 60% 50%, rgba(3, 5, 6, 0.55), rgba(3, 5, 6, 0) 70%);
+  inset: -22% -16% -22% -34%;
+  background: radial-gradient(ellipse at 60% 50%, rgba(3, 5, 6, 0.66), rgba(3, 5, 6, 0) 72%);
   z-index: -1;
   pointer-events: none;
 }
+.tc-credit { color: rgba(233, 230, 220, 0.58); }
 #whisper::before {
   content: '';
   position: absolute;
   inset: -60% -10%;
-  background: radial-gradient(ellipse at 50% 50%, rgba(3, 5, 6, 0.45), rgba(3, 5, 6, 0) 70%);
+  background: radial-gradient(ellipse at 50% 50%, rgba(3, 5, 6, 0.52), rgba(3, 5, 6, 0) 70%);
   z-index: -1;
 }
+
+/* ---------------- Explore mode HUD, crosshair & Places */
+.menu button.mode-pill {
+  border: 1px solid rgba(233, 230, 220, 0.28);
+  border-radius: 999px;
+  padding: 5px 12px;
+  color: var(--ink);
+  margin-right: 4px;
+  transition: background 0.35s, border-color 0.35s, color 0.35s;
+}
+body.explore .menu button.mode-pill {
+  background: rgba(233, 230, 220, 0.9);
+  color: #0b0f10;
+  border-color: transparent;
+}
+#crosshair {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: rgba(233, 230, 220, 0.55);
+  box-shadow: 0 0 8px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+body.explore.pointer-locked #crosshair { opacity: 1; }
+
+#interact-prompt {
+  position: fixed;
+  left: 50%;
+  top: 58vh;
+  transform: translateX(-50%);
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: rgba(6, 9, 10, 0.62);
+  border: 1px solid rgba(233, 230, 220, 0.2);
+  backdrop-filter: blur(8px);
+  font-size: 0.92rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.45s var(--ease);
+  white-space: nowrap;
+}
+#interact-prompt.on { opacity: 1; }
+
+#explore-bar {
+  position: fixed;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 7px 18px;
+  border-radius: 999px;
+  background: rgba(6, 9, 10, 0.46);
+  border: 1px solid rgba(233, 230, 220, 0.12);
+  backdrop-filter: blur(10px);
+  font-size: 0.78rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1s var(--ease);
+  max-width: calc(100vw - 32px);
+}
+body.explore #explore-bar { opacity: 0.9; }
+body.explore.idle #explore-bar,
+body.no-ui #explore-bar { opacity: 0; }
+
+.places-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 1.2rem 0 1.4rem;
+}
+.place-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid rgba(233, 230, 220, 0.16);
+  border-radius: 12px;
+  background: rgba(233, 230, 220, 0.04);
+  text-align: left;
+  transition: background 0.3s, border-color 0.3s;
+}
+.place-card:hover {
+  background: rgba(233, 230, 220, 0.1);
+  border-color: rgba(233, 230, 220, 0.45);
+}
+.place-card .p-jp { font-family: var(--jp); font-size: 1.25rem; color: var(--ink); letter-spacing: 0.12em; }
+.place-card .p-en { font-size: 0.92rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-dim); }
+
 @media (max-width: 720px) {
   .tc-kanji { font-size: 2.1rem; }
   #btn-full { display: none; }
   #titlecard::before { inset: -20% -10%; }
+  #explore-bar { display: none; }
 }
