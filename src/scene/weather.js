@@ -32,7 +32,7 @@ void main(){ if (vA < 0.01) discard; gl_FragColor = vec4(uGlow * 0.55, vA * 0.55
 
 // Snow (also marine snow underwater): soft points.
 const snowVert = /* glsl */ `
-uniform float uTime, uWind, uSnow, uSnowSpeed, uPixelRatio;
+uniform float uTime, uWind, uSnow, uSnowSpeed, uPixelRatio, uUnderwater;
 uniform vec3 uBoxCenter, uHousePos;
 attribute vec4 aSeed;
 varying float vA;
@@ -48,7 +48,9 @@ void main(){
   vec4 mv = viewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
   gl_PointSize = (0.18 + aSeed.w * 0.3) * 420.0 * uPixelRatio / max(-mv.z, 0.5);
-  vA = uSnow * smoothstep(110.0, 20.0, -mv.z) * smoothstep(0.5, 3.0, -mv.z) * (1.0 - inHouse);
+  // Marine snow should read as suspended silt, not bokeh covering the reef.
+  gl_PointSize = mix(gl_PointSize, min(gl_PointSize * 0.52, 4.5 * uPixelRatio), uUnderwater);
+  vA = uSnow * (1.0 - smoothstep(20.0, 110.0, -mv.z)) * smoothstep(0.5, 3.0, -mv.z) * (1.0 - inHouse);
 }
 `;
 const snowFrag = /* glsl */ `
@@ -58,7 +60,7 @@ varying float vA;
 void main(){
   if (vA < 0.01) discard;
   float d = length(gl_PointCoord - 0.5);
-  float a = smoothstep(0.5, 0.0, d) * vA;
+  float a = (1.0 - smoothstep(0.0, 0.5, d)) * vA;
   vec3 c = mix(uGlow * 1.1, uFogColor * 2.2 + 0.08, uUnderwater);
   gl_FragColor = vec4(c, a * 0.85);
 }

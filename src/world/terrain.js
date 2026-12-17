@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { U } from '../engine/uniforms.js';
 import { NOISE, COMMON_UNIFORMS, SKY, FOG, PAINTERLY_LIGHT } from '../gl/chunks.js';
 import { createTerrainDetailTexture } from './textures.js';
+import { createStoneGeometry } from './groundStones.js';
 
 // Single source of truth for the unified coastal island of Endless Tide:
 // - Moonlit sandy bay to the west (x < -46)
@@ -70,19 +71,40 @@ export const PATH_SAMPLES = (() => {
   return pts.map((p) => [p.x, p.z]);
 })();
 
+// Small paths are also used to clear the undergrowth, place the stepping stones
+// and trigger footfalls. Leave the 49 master samples intact for the film cuts.
+export const TRAILS = [
+  PATH_SAMPLES,
+  [[-124, shoreZ(-124) + 8.4], [-128, 41], [-136, 44]],
+  [[-58, 118.3], [-61.5, 120.3], [-65, 122.4], [-67.2, 124.4]],
+  [[44, 83], [46.8, 82.2], [48.1, 80.0]],
+  [[32.3, 90.3], [34, 85], [33, 78], [30, 70], [24, 62], [20, 52],
+    [18, 39], [12, 28], [12, 14], [8, 8], [3.5, 5.25]],
+];
+
+// Project onto the segments, not just the sparse waypoints. The old nearest-
+// point distance left holes every 4–5 m in both the path and its soundscape.
+const segments = TRAILS.flatMap((points, trail) => points.slice(1).map(([x1, z1], i) => {
+  const [x, z] = points[i];
+  const dx = x1 - x, dz = z1 - z;
+  return { x, z, dx, dz, inv: 1 / (dx * dx + dz * dz), i, trail };
+}));
+
 export function pathInfo(x, z) {
-  let minD2 = 1e9;
-  let bestIdx = 0;
-  for (let i = 0; i < PATH_SAMPLES.length; i++) {
-    const dx = x - PATH_SAMPLES[i][0];
-    const dz = z - PATH_SAMPLES[i][1];
-    const d2 = dx * dx + dz * dz;
+  let minD2 = Infinity;
+  let t = 0, trail = 0;
+  for (const s of segments) {
+    const dx = x - s.x, dz = z - s.z;
+    const k = clamp((dx * s.dx + dz * s.dz) * s.inv, 0, 1);
+    const a = dx - s.dx * k, b = dz - s.dz * k;
+    const d2 = a * a + b * b;
     if (d2 < minD2) {
       minD2 = d2;
-      bestIdx = i;
+      trail = s.trail;
+      t = (s.i + k) / (TRAILS[trail].length - 1);
     }
   }
-  return { dist: Math.sqrt(minD2), t: bestIdx / (PATH_SAMPLES.length - 1) };
+  return { dist: Math.sqrt(minD2), t, trail };
 }
 
 // Key landmark coordinates (y filled lazily after terrainHeight is defined)
@@ -111,104 +133,148 @@ function vnoise2(x, z) {
   return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
 }
 
-// Unified analytical terrain height y(x, z)
-export function terrainHeight(x, z) {
-  // 1. Base coastal beach & underwater seabed
-  const sz = shoreZ(x);
-  const dShore = z - sz; // >0 inland, <0 out to sea
+// A single continuous relief, including the places a swimmer can reach. Each
+// skerry grows out of the shelf; its exposed part is not a separate prop.
+const SKERRIES = [
+  // x, z, radii, summit above mean sea level
+  [-253, -6, 23, 16, 8], [-235, -10, 10, 8, 4.5], [-269, 8, 12, 11, 3],
+  [-88, 0, 10, 7, 2.2], [-81, 3, 6, 6, 3.8],
+  [116, 2, 21, 12, 10], [130, 11, 14, 11, 5.5], [144, 19, 11, 8, 3],
+  [-98, -181, 26, 38, -28], [-40, -196, 24, 48, -32],
+  [-66, -250, 48, 35, -56], [22, -110, 40, 25, -24],
+];
 
-  let beachH;
-  if (dShore < 0) {
-    // Gentle sandy shallows sloping down into the Prussian blue deep
-    const seaD = -dShore;
-    beachH = -seaD * 0.085 - Math.pow(Math.max(0, seaD - 28), 1.38) * 0.065;
-    beachH = Math.max(-92, beachH);
+function smoothMax(a, b, span) {
+  const w = Math.max(0, 1 - Math.abs(a - b) / span);
+  return Math.max(a, b) + span * 0.25 * w * w;
+}
+
+function sculpt(x, z) {
+  const d = z - shoreZ(x);
+  const broad = vnoise2(x * 0.026, z * 0.026) - 0.5;
+  const fine = vnoise2(x * 0.106 + 2.3, z * 0.096) - 0.5;
+  const folded = Math.sin(x * 0.091 + z * 0.056 + broad * 4.0);
+  const deep = -94 + 11 * broad + 3 * fine + 4 * folded;
+
+  // The west is a sheltered beach with a low-tide bar, windward faces and
+  // grass-covered dune hollows. Pin the wet strand to the ocean's shoreZ.
+  let h;
+  if (d < 0) {
+    const shelf = Math.max(0, -d - 28);
+    h = d * 0.085 - Math.pow(shelf, 1.38) * 0.065;
+    h += (0.31 * Math.sin(d * 0.37 + 3 * broad) + 0.13 * fine) * smoothstep(2, 9, -d);
+    h = smoothMax(h + smoothstep(35, 95, -d) * (10 * broad + 1.7 * fine), deep, 12);
   } else {
-    // Sandy beach rising into soft dunes & inland rolling meadow
-    beachH = dShore * 0.072;
-    if (dShore > 26) {
-      const k = dShore - 26;
-      beachH = 1.87 + Math.min(18, k * 0.145) + Math.sin(x * 0.025 + 0.5) * Math.cos(z * 0.022) * 2.2 * smoothstep(26, 70, dShore);
-    }
+    const inland = smoothstep(5, 27, d);
+    const dune = inland * (1 - smoothstep(30, 66, d)) * (1 - smoothstep(-180, -138, x));
+    const wind = Math.sin(d * 0.22 + x * 0.064 + 3.2 * broad);
+    h = Math.min(26, d) * 0.072 + clamp((d - 26) * 0.145, 0, 18);
+    h += dune * (1.28 * wind + 0.29 * Math.sin(2 * d * 0.22 + 3 * broad) + 1.15);
+    h += inland * (2.4 * broad + 0.58 * fine);
+    // A rolling western cape and a second skyline behind the garden, instead
+    // of the former flat rectangular extension of the garden lawn.
+    const cape = Math.max(1 - smoothstep(-205, -130, x), smoothstep(99, 149, x)) * smoothstep(35, 74, d);
+    const upland = smoothstep(134, 180, z);
+    h += Math.max(cape, upland) * (10 + 13 * broad + 4 * folded + 1.7 * fine);
   }
 
-  // 2. The iconic diagonal cover hill & headland (rises on the east side)
-  const rx = x - P0.x;
-  const rz = z - P0.z;
+  const rx = x - P0.x, rz = z - P0.z;
   const u = (rx * R_DX + rz * R_DZ) / R_LEN2;
-  // Perpendicular distance from ridge: >0 toward sea, <0 inland (toward viewer/+z)
   const perp = rx * R_NX + rz * R_NZ;
-
-  let hillH = -95;
-  if (u > -0.25 && u < 1.65) {
-    const uc = clamp(u, 0, 1.35);
-    const cr = crest(uc);
-    const uFade = smoothstep(-0.22, 0.06, u) * (1 - smoothstep(1.08, 1.55, u));
-
+  if (u > -0.22 && u < 1.55 && perp < 48) {
+    const crestY = crest(clamp(u, 0, 1.35)).y;
+    const ridge = smoothstep(-0.22, 0.06, u) * (1 - smoothstep(1.08, 1.55, u));
+    let hill;
     if (perp >= 0) {
-      // Steep rocky cliff face dropping into the sea on the seaward side
-      const cliffDrop = Math.exp(-Math.pow(perp / 12.5, 1.65));
-      hillH = cr.y * cliffDrop - (1 - cliffDrop) * 28;
+      // Jointed rock: scallop the silhouette in plan, then cut four shelves
+      // across the fall line. The crest and its two hero pines stay in place.
+      const split = vnoise2(u * 27 + 0.5 * broad, perp * 0.15);
+      const ribs = 0.62 * Math.cos(u * 53 + broad * 4.7) + 1.6 * (split - 0.5)
+        + 0.31 * Math.sin(u * 142 + 2.3 * fine + 0.25 * perp);
+      const f = smoothstep(0, 7, perp);
+      const lip = (perp - f * (3.1 * ribs + 3.1 * fine + 1.6 * folded)) / 14;
+      const drop = Math.exp(-Math.pow(Math.max(0, lip), 1.72));
+      hill = (crestY + 28) * drop - 28;
+      const seam = hill * 0.68 + x * 0.12 + broad * 3;
+      hill += f * (0.82 * Math.sin(seam) + 1.7 * fine);
     } else {
-      // Walkable gently rolling back-slope behind the crest (toward +z)
-      const backD = -perp;
-      const backSlope = Math.exp(-Math.pow(backD / 78, 1.55));
-      // Keep the valley behind the cover camera (around x=0, z=64) lower so cover shot is pure
-      const bowlDip = 9.5 * Math.exp(-((x - 2) * (x - 2) + (z - 62) * (z - 62)) / (2 * 28 * 28));
-      hillH = cr.y * (0.28 + 0.72 * backSlope) - bowlDip;
+      const back = -perp;
+      const slope = Math.exp(-Math.pow(back / 78, 1.55));
+      const bowl = 9.5 * Math.exp(-((x - 2) ** 2 + (z - 62) ** 2) / 1568);
+      hill = crestY * (0.28 + 0.72 * slope) + smoothstep(2, 23, back) * (1.8 * broad + fine - bowl);
     }
-    hillH = hillH * uFade + (-30) * (1 - uFade);
+    // Dissolve into the *local* seabed, not a fixed -30 m plane. There is
+    // no vertical discontinuity at either end of the headland.
+    const weight = ridge * smoothstep(-67, -45, x) * (1 - smoothstep(25, 48, perp));
+    h += (smoothMax(h, hill, 5) - h) * weight;
   }
 
-  // Smoothly blend hill headland with beach/seabed (hill dominates east of x=-48)
-  let h = Math.max(beachH, hillH);
-  // Smooth fillet where the beach meets the hill foot
-  const fillet = Math.abs(beachH - hillH);
-  if (fillet < 6) {
-    const t = 1 - fillet / 6;
-    h += t * t * 1.1;
-  }
+  const gd2 = (x - GARDEN_POS.x) ** 2 + (z - GARDEN_POS.z) ** 2;
+  const knoll = 0.78 * Math.exp(-gd2 / 1152);
+  h += (16.5 + 2.4 * Math.exp(-gd2 / 242) - h) * knoll;
+  const hd = Math.hypot(x - HOUSE_POS.x, z - HOUSE_POS.z);
+  h += (32.2 - h) * (1 - smoothstep(8, 36, hd));
 
-  // 3. Soft organic coastal micro-undulation (inland only, calm on beach & crest)
-  const inlandMask = smoothstep(4, 24, dShore);
-  if (inlandMask > 0.001) {
-    const undul = (vnoise2(x * 0.032, z * 0.032) - 0.5) * 2.4 + (vnoise2(x * 0.09, z * 0.09) - 0.5) * 0.55;
-    // Don't disturb the razor-clean cover ridge silhouette
-    const awayFromCrest = smoothstep(4, 18, Math.abs(perp));
-    h += undul * inlandMask * awayFromCrest;
-  }
+  // Erode the outer peninsula with a gently warped elliptical contour. Keep
+  // the bay untouched; all three other coasts return to water before the
+  // walking limits. Two coves break up the southern skyline from the sea.
+  const radius = Math.hypot((x + 52) * 0.448, (z - 109) * (z < 109 ? 0.44 : 1));
+  const coves = 16 * Math.exp(-((x + 111) ** 2) / 600) + 12 * Math.exp(-((x - 31) ** 2) / 1050);
+  const rim = 106 - radius + 40 * (1 - smoothstep(60, 95, radius)) + 13 * broad + 3 * fine + 4 * folded - coves * smoothstep(145, 194, z);
+  h = -smoothMax(-h, -rim * (0.74 + 0.18 * folded), 6);
+  h = smoothMax(h, deep, 12);
 
-  // 4. Garden meadow gentle knoll (where the grand tree and swing stand)
-  const gdx = x - GARDEN_POS.x;
-  const gdz = z - GARDEN_POS.z;
-  const gd2 = gdx * gdx + gdz * gdz;
-  if (gd2 < 52 * 52) {
-    const gk = Math.exp(-gd2 / (2 * 24 * 24));
-    // Gentle mound rising cleanly to ~16.5m with panoramic view over the bay
-    const targetG = 16.5 + 2.4 * Math.exp(-gd2 / (2 * 11 * 11));
-    h = h * (1 - gk * 0.78) + targetG * (gk * 0.78);
+  for (const [cx, cz, w, l, summit] of SKERRIES) {
+    if (Math.abs(x - cx) > w || Math.abs(z - cz) > l) continue;
+    const r2 = ((x - cx) / w) ** 2 + ((z - cz) / l) ** 2;
+    if (r2 >= 1) continue;
+    const cuts = vnoise2(x * 0.21 + 17, z * 0.087) - 0.5;
+    const wall = r2 * (0.42 + 0.32 * broad + 0.48 * fine + 0.38 * cuts) + 1.1 * r2 * r2;
+    const rock = summit - (summit < 0 ? 82 : 25) * wall + 3.8 * cuts + 3.4 * fine + 1.6 * folded;
+    h += (smoothMax(h, rock, 2) - h) * (1 - smoothstep(0.72, 1, r2));
   }
-
-  // 5. Coastal House plateau (flat terrace at y = 32.5 looking NW over pines and sea)
-  const hdx = x - HOUSE_POS.x;
-  const hdz = z - HOUSE_POS.z;
-  const hd = Math.hypot(hdx, hdz);
-  if (hd < 24) {
-    const hk = 1 - smoothstep(6.5, 22, hd);
-    const terraceY = 32.2;
-    h = h * (1 - hk) + terraceY * hk;
-  }
-
-  // 6. Keep the outer boundaries curving gently into the sea (peninsula feel)
-  const edgeW = smoothstep(-280, -440, x);
-  const edgeE = smoothstep(160, 320, x);
-  const edgeS = smoothstep(185, 320, z);
-  const islandDrop = Math.max(edgeW, edgeE, edgeS);
-  if (islandDrop > 0) {
-    h = h * (1 - islandDrop) + (-24) * islandDrop;
-  }
-
   return h;
+}
+
+// Non-uniform spacing puts most triangles along the walk and the cliffs.
+// A shared lattice (not a second approximate height function) keeps footsteps,
+// vegetation, surf depth and rendering on the same surface at every quality.
+function axis(start, bands) {
+  const values = [start];
+  for (const [end, steps] of bands) {
+    for (let i = 1; i <= steps; ++i) values.push(start + (end - start) * i / steps);
+    start = end;
+  }
+  return new Float32Array(values);
+}
+const XS = axis(-510, [[-280, 24], [-154, 47], [-62, 62], [100, 162], [216, 42], [380, 16]]);
+const ZS = axis(-600, [[-255, 32], [-78, 36], [-28, 17], [32, 75], [139, 90], [245, 36], [360, 12]]);
+const NX = XS.length, NZ = ZS.length;
+const HEIGHTS = new Float32Array(NX * NZ);
+for (let j = 0; j < NZ; j++) {
+  for (let i = 0; i < NX; i++) HEIGHTS[j * NX + i] = sculpt(XS[i], ZS[j]);
+}
+
+function interval(axis, x) {
+  let low = 0, high = axis.length - 1;
+  while (high - low > 1) {
+    const mid = (high + low) >>> 1;
+    if (x < axis[mid]) high = mid;
+    else low = mid;
+  }
+  return low;
+}
+
+// Interpolate the same diagonal used in createGroundGeometry, not the bilinear
+// patch between four vertices (which can miss a steep ledge by metres).
+export function terrainHeight(x, z) {
+  const i = interval(XS, x), j = interval(ZS, z);
+  const u = clamp((x - XS[i]) / (XS[i + 1] - XS[i]), 0, 1);
+  const v = clamp((z - ZS[j]) / (ZS[j + 1] - ZS[j]), 0, 1);
+  const k = i + j * NX;
+  const b = HEIGHTS[k + 1], c = HEIGHTS[k + NX];
+  if (u + v < 1) return HEIGHTS[k] * (1 - u - v) + b * u + c * v;
+  return HEIGHTS[k + NX + 1] * (u + v - 1) + b * (1 - v) + c * (1 - u);
 }
 
 export function terrainNormal(x, z, out = new THREE.Vector3()) {
@@ -249,56 +315,75 @@ export const LANTERN_POSITIONS = (() => {
     const tx = nx - px, tz = nz - pz;
     const tl = Math.hypot(tx, tz) || 1;
     const rx = -tz / tl, rz = tx / tl;
-    const side = list.length % 2 === 0 ? 1 : -1;
+    // Place the last lantern opposite the uphill fork so the walking line stays clear.
+    const side = list.length % 2 === 0 || i === 45 ? 1 : -1;
     const lx = px + rx * side * 2.5;
     const lz = pz + rz * side * 2.5;
     const ly = terrainHeight(lx, lz);
     if (ly > 2.0) list.push([lx, ly, lz]);
   }
-  list.push([GARDEN_POS.x + 9.5, terrainHeight(GARDEN_POS.x + 9.5, GARDEN_POS.z - 5), GARDEN_POS.z - 5]);
+  list.push([GARDEN_POS.x + 10.6, terrainHeight(GARDEN_POS.x + 10.6, GARDEN_POS.z - 3.1), GARDEN_POS.z - 3.1]);
   list.push([HOUSE_POS.x - 3.8, terrainHeight(HOUSE_POS.x - 3.8, HOUSE_POS.z + 6.0), HOUSE_POS.z + 6.0]);
   return list.slice(0, 8);
 })();
 
 // Named landmarks for player fast-travel & spatial orientation
 export const LANDMARKS = [
-  { id: 'beach', label: 'The Beach & Pier', jp: '浜辺と桟橋', pos: [-114, terrainHeight(-114, shoreZ(-114) + 9) + 1.7, shoreZ(-114) + 9], yaw: 0.22, pitch: -0.02 },
-  { id: 'hill', label: 'Pine Hill', jp: '松の丘', pos: [12, terrainHeight(12, 14) + 1.7, 14], yaw: 0.25, pitch: -0.08 },
-  { id: 'path', label: 'Michi Path', jp: '道', pos: [-96, terrainHeight(-96, 94) + 1.7, 94], yaw: -0.95, pitch: 0.03 },
-  { id: 'garden', label: 'The Garden', jp: '庭', pos: [-56, terrainHeight(-56, 118) + 1.7, 118], yaw: 1.05, pitch: 0.04 },
+  { id: 'beach', label: 'The Beach & Pier', jp: '浜辺と桟橋', pos: [-114, terrainHeight(-114, shoreZ(-114) + 9) + 1.7, shoreZ(-114) + 9], yaw: 0.57, pitch: -0.04 },
+  { id: 'hill', label: 'Pine Hill', jp: '松の丘', pos: [12, terrainHeight(12, 14) + 1.7, 14], yaw: 0.78, pitch: -0.15 },
+  { id: 'path', label: 'Michi Path', jp: '道', pos: [-96, terrainHeight(-96, 94) + 1.7, 94], yaw: -2.55, pitch: 0.06 },
+  { id: 'garden', label: 'The Garden', jp: '庭', pos: [-56, terrainHeight(-56, 118) + 1.7, 118], yaw: 2.09, pitch: 0.04 },
   { id: 'room', label: 'The Room', jp: '部屋', pos: [HOUSE_POS.x + 0.4, HOUSE_FLOOR_Y + 1.62, HOUSE_POS.z + 1.2], yaw: HOUSE_POS.rotY, pitch: -0.02 },
   { id: 'deep', label: 'The Deep', jp: '群青', pos: [-70, -18, -140], yaw: 0, pitch: -0.15 },
 ];
+
+function sandCover(x, z, y) {
+  const bay = (1 - smoothstep(BEACH_X_MAX - 10, BEACH_X_MAX + 14, x)) * (1 - smoothstep(14, 34, z - shoreZ(x)));
+  const strand = (1 - smoothstep(1.2, 4.2, y)) * smoothstep(-6, 0.4, y);
+  return Math.max(bay * smoothstep(-32, -8, y), strand * 0.88);
+}
 
 // Surface type for footsteps & wading audio
 export function surfaceType(x, z, y) {
   if (y < 0.35) return 'water';
   const pi = pathInfo(x, z);
-  if (pi.dist < 2.2) return 'path';
-  const dShore = z - shoreZ(x);
-  if (x < BEACH_X_MAX + 6 && dShore < 28) return 'sand';
+  if (pi.dist < (pi.trail ? 1.1 : 2.2)) return 'path';
   const n = terrainNormal(x, z);
   if (n.y < 0.72) return 'rock';
-  return 'grass';
+  return sandCover(x, z, y) > 0.4 ? 'sand' : 'grass';
 }
 
 // GLSL twin of shoreZ & island mask for ocean surf and foam
 export const SHORE_GLSL = /* glsl */ `
 float shoreZf(float x){ return 30.0 + 9.0 * sin(x * 0.011 + 0.6) + 4.0 * sin(x * 0.037); }
-float shoreMask(float x){ return smoothstep(${BEACH_X_MAX.toFixed(1)} + 10.0, ${BEACH_X_MAX.toFixed(1)} - 14.0, x); }
+float shoreMask(float x){ return 1.0 - smoothstep(${BEACH_X_MAX.toFixed(1)} - 14.0, ${BEACH_X_MAX.toFixed(1)} + 10.0, x); }
 `;
 
 // ---- Terrain Shader (High-Detail Tactile Multi-Biome Coastal Peninsula)
 const terrainVert = /* glsl */ `
+#ifdef INLAID_STONE
+attribute vec3 aMineral;
+varying vec3 vMineral;
+#else
+attribute float aSkyAccess;
 attribute vec4 aBiome; // x: sand, y: grass, z: rock, w: path
+#endif
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec4 vBiome;
+varying float vSkyAccess;
 void main(){
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vWorld = wp.xyz;
   vNormal = normalize(mat3(modelMatrix) * normal);
-  vBiome = aBiome;
+  #ifdef INLAID_STONE
+    vBiome = vec4(0.0, 0.0, 1.0, 0.0);
+    vSkyAccess = 1.0;
+    vMineral = aMineral;
+  #else
+    vBiome = aBiome;
+    vSkyAccess = aSkyAccess;
+  #endif
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `;
@@ -313,9 +398,13 @@ ${SHORE_GLSL}
 uniform float uWaveTime;
 uniform sampler2D uDetailMap;
 uniform vec3 uLanternSpots[8];
+#ifdef INLAID_STONE
+varying vec3 vMineral;
+#endif
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec4 vBiome;
+varying float vSkyAccess;
 
 void main(){
   vec3 N = normalize(vNormal);
@@ -327,11 +416,14 @@ void main(){
   // Macro painterly brush variation + crisp multi-scale procedural detail map
   float nBig = fbm(xz * 0.032);
   float nMed = fbm3(xz * 0.16);
-  float detailFade = smoothstep(140.0, 12.0, camDist);
+  float detailFade = 1.0 - smoothstep(12.0, 140.0, camDist);
 
   // Sample 4-channel detail map (R=sand/pebbles, G=rock strata, B=clover/moss, A=cobble flagstones)
   vec2 uvSand = xz * 0.24;
-  vec2 uvRock = vec2(xz.x * 0.11 + xz.y * 0.09, vWorld.y * 0.16 + xz.y * 0.04);
+  // Tilt the beds into the hillside, using world height to keep the
+  // strata continuous across adjacent rock faces.
+  float bed = vWorld.y + xz.x * 0.18 + xz.y * 0.09 + nBig * 5.0 + nMed * 1.6;
+  vec2 uvRock = vec2(dot(xz, vec2(0.065, 0.057)), bed * 0.073) + 0.25 * vec2(nMed, nBig);
   vec2 uvGrass = xz * 0.20;
   vec2 uvPath = xz * 0.30;
 
@@ -339,7 +431,8 @@ void main(){
   float dSandX = texture2D(uDetailMap, uvSand + vec2(0.008, 0.0)).r;
   float dSandZ = texture2D(uDetailMap, uvSand + vec2(0.0, 0.008)).r;
 
-  float dRock = texture2D(uDetailMap, uvRock).g * 0.68 + texture2D(uDetailMap, xz * 0.09).g * 0.32;
+  float grainRock = texture2D(uDetailMap, uvRock).g;
+  float dRock = grainRock * 0.54 + texture2D(uDetailMap, uvRock.yx * vec2(0.38, -0.61) + 0.17).g * 0.46;
   float dRockX = texture2D(uDetailMap, uvRock + vec2(0.006, 0.0)).g;
   float dRockY = texture2D(uDetailMap, uvRock + vec2(0.0, 0.006)).g;
 
@@ -358,7 +451,8 @@ void main(){
   float shell = smoothstep(0.86, 0.96, dSand) * (1.0 - smoothstep(25.0, 55.0, camDist));
   sandDry += vec3(0.22, 0.20, 0.17) * shell;
   float swash = 2.6 + 2.0 * sin(uWaveTime * 0.9 + xz.x * 0.05);
-  float wetBand = smoothstep(swash + 3.4, swash - 1.2, sd) * smoothstep(-3.0, 2.6, vWorld.y);
+  float wetBand = (1.0 - smoothstep(swash - 1.2, swash + 3.4, sd)) * smoothstep(-1.3, 0.15, vWorld.y);
+  wetBand = max(wetBand, (1.0 - smoothstep(0.04, 0.47, vWorld.y)) * smoothstep(-1.3, 0.0, vWorld.y));
   vec3 sandCol = sandDry * mix(1.0, 0.42, wetBand);
 
   // 2. Botanical Meadow & Coastal Turf (velvety clover, moss cushions & warm golden-olive earth)
@@ -372,30 +466,40 @@ void main(){
   // 3. Sculpted Stratified Cliff Granite (chiselled rock crevices, quartz veins & mossy ledges)
   vec3 rockDark = vec3(0.065, 0.078, 0.088);
   vec3 rockLight = vec3(0.25, 0.265, 0.27);
-  vec3 rockCol = mix(rockDark, rockLight, smoothstep(0.15, 0.85, dRock * 0.72 + nMed * 0.28));
+  float veins = sin(1.12 * bed + nMed * 2.4 + nBig * 7.0);
+  float cleavage = smoothstep(0.81, 0.99, veins) * (0.55 + 0.45 * nMed);
+  float slate = smoothstep(0.22, 0.90, 0.39 * dRock + 0.35 * nMed + 0.26 * nBig + 0.064 * veins);
+  vec3 rockCol = mix(rockDark, rockLight, slate);
+  rockCol = mix(rockCol, vec3(0.31, 0.265, 0.215), 0.26 * cleavage);
+  rockCol *= 0.78 + 0.25 * vSkyAccess - 0.10 * smoothstep(0.76, 1.0, -veins);
   rockCol = mix(rockCol, vec3(0.12, 0.19, 0.095), smoothstep(0.66, 0.90, N.y) * dMoss * 0.72);
-  float rockWet = smoothstep(2.8, 0.2, vWorld.y);
+  float rockWet = 1.0 - smoothstep(0.2, 2.8, vWorld.y);
   rockCol *= mix(1.0, 0.40, rockWet);
 
   // 4. Michi Country Path (warm earth + hand-laid worn flagstones & mossy borders)
   float stoneMask = smoothstep(0.46, 0.60, dStone) * smoothstep(0.15, 0.55, vBiome.w);
   vec3 earthCol = mix(vec3(0.25, 0.21, 0.16), vec3(0.37, 0.31, 0.23), dMoss);
   vec3 slabCol = mix(vec3(0.32, 0.33, 0.33), vec3(0.46, 0.45, 0.42), dStone);
-  vec3 pathCol = mix(earthCol, slabCol, stoneMask * 0.85);
+  vec3 pathCol = mix(earthCol, slabCol, stoneMask * 0.18);
   float puddle = vBiome.w * (1.0 - stoneMask) * smoothstep(0.48, 0.68, nMed) * uRain;
 
   // Blend biomes smoothly
   vec3 albedo = sandCol * vBiome.x + grassCol * vBiome.y + rockCol * vBiome.z;
-  albedo = mix(albedo, pathCol, vBiome.w);
+  float pathWeight = smoothstep(0.09, 0.88, vBiome.w + (dMoss - 0.5) * 0.3);
+  albedo = mix(albedo, pathCol, pathWeight);
+
+  #ifdef INLAID_STONE
+    albedo = vMineral * (0.68 + 0.26 * dRock + 0.16 * dSand) * (1.0 - 0.42 * rockWet);
+  #endif
 
   // Preserve deep Whistlerian silhouette on the seaward cover ridge in dark moods
-  float ridgeDark = smoothstep(-28.0, 20.0, xz.x) * smoothstep(42.0, 10.0, xz.y) * smoothstep(2.0, 18.0, vWorld.y);
+  float ridgeDark = smoothstep(-28.0, 20.0, xz.x) * (1.0 - smoothstep(10.0, 42.0, xz.y)) * smoothstep(2.0, 18.0, vWorld.y);
   albedo = mix(albedo, mix(uLand * 1.15, albedo * 0.54, 0.58), ridgeDark * 0.48);
 
   // Underwater seabed tinting
   if (vWorld.y < 0.0){
-    vec3 seabed = mix(vec3(0.08, 0.11, 0.12), vec3(0.02, 0.05, 0.08), smoothstep(0.0, -25.0, vWorld.y));
-    albedo = mix(albedo, seabed, smoothstep(0.0, -4.0, vWorld.y));
+    vec3 seabed = mix(vec3(0.08, 0.11, 0.12), vec3(0.02, 0.05, 0.08), smoothstep(0.0, 25.0, -vWorld.y));
+    albedo = mix(albedo, seabed * (0.85 + 0.65 * nMed), 0.57 * smoothstep(0.0, 5.0, -vWorld.y));
   }
 
   // Winter snow accumulation (settles on grass/rocks and between path flagstones)
@@ -404,15 +508,15 @@ void main(){
 
   // Crisp 3D normal bump mapping from detail textures!
   vec2 sandGrad = vec2(dSand - dSandX, dSand - dSandZ) * 1.45 * (1.0 - wetBand * 0.65);
-  vec2 rockGrad = vec2(dRock - dRockX, dRock - dRockY) * 2.4;
-  vec2 stoneGrad = vec2(dStone - dStoneX, dStone - dStoneZ) * 2.1 * vBiome.w;
+  vec2 rockGrad = vec2(grainRock - dRockX, grainRock - dRockY) * 1.18;
+  vec2 stoneGrad = vec2(dStone - dStoneX, dStone - dStoneZ) * 0.58 * vBiome.w;
   vec2 grassGrad = vec2(dMoss - 0.5) * 0.35;
   vec2 bump = (sandGrad * vBiome.x + grassGrad * vBiome.y + rockGrad * vBiome.z) * (1.0 - vBiome.w) + stoneGrad;
   N = normalize(N + vec3(bump.x, 0.0, bump.y) * (0.35 + 0.65 * detailFade));
 
   // Micro-crevice ambient occlusion (deepens rock fissures and stone joints!)
   float microAO = mix(1.0, 0.55 + 0.45 * dRock, vBiome.z * 0.75) * mix(1.0, 0.78 + 0.22 * dStone, vBiome.w * 0.6);
-  float ao = (0.72 + 0.28 * smoothstep(-4.0, 16.0, vWorld.y)) * microAO;
+  float ao = (0.72 + 0.28 * smoothstep(-4.0, 16.0, vWorld.y)) * microAO * vSkyAccess;
   float rough = mix(0.88, 0.20, max(wetBand * vBiome.x, max(puddle, rockWet * vBiome.z)));
 
   vec3 col = painterlyLight(albedo, N, V, rough, 0.0, ao);
@@ -431,8 +535,8 @@ void main(){
   }
 
   // Wet sand & path rain puddles mirror the moon & sky
-  float mirrorAmt = max(wetBand * vBiome.x * 0.88, puddle * 0.92);
-  if (mirrorAmt > 0.01 && vWorld.y > -0.2){
+  float mirrorAmt = max(wetBand * vBiome.x * 0.68, puddle * 0.92) * smoothstep(-0.45, 0.08, vWorld.y);
+  if (mirrorAmt > 0.001){
     vec3 R = reflect(-V, normalize(vec3(N.x * 0.25, 1.0, N.z * 0.25)));
     float spec = pow(max(dot(R, uMoonDir), 0.0), 75.0);
     col += uWaterLight * spec * mirrorAmt * 1.25;
@@ -440,9 +544,10 @@ void main(){
   }
 
   // Underwater caustic shimmer on shallow seabed
-  if (vWorld.y < 0.1 && vWorld.y > -35.0){
+  if (vWorld.y < 0.0 && vWorld.y > -40.0){
     float caust = vnoise(xz * 0.24 + uTime * 0.22) * vnoise(xz * 0.33 - uTime * 0.18 + 3.7);
     caust = pow(caust, 1.6) * 1.9 * exp(-max(-vWorld.y, 0.0) * 0.05);
+    caust *= smoothstep(0.0, 0.45, -vWorld.y) * (1.0 - smoothstep(28.0, 40.0, -vWorld.y));
     col += (uWaterLight * 0.35 + uFogColor * 0.5) * caust * (0.35 + 0.65 * uUnderwater);
   }
 
@@ -451,50 +556,70 @@ void main(){
 }
 `;
 
-export function createTerrain() {
-  const NX = 220;
-  const NZ = 195;
-  const X0 = -440, X1 = 300;
-  const Z0 = -220, Z1 = 310;
-
-  const geo = new THREE.PlaneGeometry(1, 1, NX, NZ);
-  geo.rotateX(-Math.PI / 2);
-  const pos = geo.attributes.position;
-  const biomes = new Float32Array(pos.count * 4);
-  const nTmp = new THREE.Vector3();
-
-  for (let i = 0; i < pos.count; i++) {
-    const u = pos.getX(i) + 0.5;
-    const v = pos.getZ(i) + 0.5;
-    const x = X0 + u * (X1 - X0);
-    const z = Z0 + v * (Z1 - Z0);
-    const y = terrainHeight(x, z);
-    pos.setXYZ(i, x, y, z);
-
-    terrainNormal(x, z, nTmp);
-    const slopeRock = smoothstep(0.84, 0.56, nTmp.y);
-    const dShore = z - shoreZ(x);
-    const sandW = smoothstep(BEACH_X_MAX + 14, BEACH_X_MAX - 10, x) * (1 - smoothstep(14, 34, dShore));
-    const shoreSand = (1 - smoothstep(1.2, 4.0, y)) * smoothstep(-6, 0.5, y) * 0.6;
-    let sand = clamp(Math.max(sandW, shoreSand) * (1 - slopeRock), 0, 1);
-    let rock = clamp(slopeRock + (x > BEACH_X_MAX - 4 && y < 3.5 && y > -4 ? 0.55 : 0), 0, 1);
-    let grass = Math.max(0, 1 - sand - rock);
-    const sum = sand + grass + rock || 1;
-    sand /= sum;
-    grass /= sum;
-    rock /= sum;
-
-    const pi = pathInfo(x, z);
-    let path = 1 - smoothstep(1.4, 3.1, pi.dist);
-    const hd = Math.hypot(x - HOUSE_POS.x, z - HOUSE_POS.z);
-    path = Math.max(path, (1 - smoothstep(5.5, 8.5, hd)) * 0.75);
-
-    biomes.set([sand, grass, rock, path], i * 4);
+// Indexed, watertight triangle surface: one mesh from the back of the island
+// down to the dive floor. No overlapping tiles, skirts or camera-dependent seams.
+export function createGroundGeometry() {
+  const positions = new Float32Array(NX * NZ * 3);
+  const indices = new Uint32Array((NX - 1) * (NZ - 1) * 6);
+  let offset = 0;
+  for (let j = 0; j < NZ; ++j) {
+    for (let i = 0; i < NX; ++i) {
+      const k = j * NX + i;
+      positions[k * 3] = XS[i];
+      positions[k * 3 + 1] = HEIGHTS[k];
+      positions[k * 3 + 2] = ZS[j];
+      if (i + 1 < NX && j + 1 < NZ) {
+        indices[offset++] = k;
+        indices[offset++] = k + NX;
+        indices[offset++] = k + 1;
+        indices[offset++] = k + 1;
+        indices[offset++] = k + NX;
+        indices[offset++] = k + NX + 1;
+      }
+    }
   }
-
-  geo.setAttribute('aBiome', new THREE.BufferAttribute(biomes, 4));
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setIndex(new THREE.BufferAttribute(indices, 1));
   geo.computeVertexNormals();
 
+  const biomes = new Float32Array(NX * NZ * 4);
+  const occlusion = new Float32Array(NX * NZ);
+  const normal = geo.attributes.normal;
+  for (let k = 0; k < HEIGHTS.length; k++) {
+    const i = k % NX, j = Math.floor(k / NX);
+    const x = XS[i], z = ZS[j], y = HEIGHTS[k];
+    const rock = 1 - smoothstep(0.58, 0.88, normal.getY(k));
+    const sand = sandCover(x, z, y) * (1 - rock);
+    const wetRock = (1 - sand) * (1 - smoothstep(-3, 5, y));
+    const granite = Math.max(rock, wetRock);
+    biomes[4 * k] = sand;
+    biomes[4 * k + 1] = 1 - granite - sand;
+    biomes[4 * k + 2] = granite;
+    if (x > -144 && x < 57 && z > 0 && z < 130) {
+      const { dist, trail } = pathInfo(x, z);
+      const path = trail ? 1 - smoothstep(0.45, 1.75, dist) : 1 - smoothstep(1.35, 2.9, dist);
+      const hd = Math.hypot(x - HOUSE_POS.x, z - HOUSE_POS.z);
+      biomes[4 * k + 3] = Math.max(path, (1 - smoothstep(5.5, 8.5, hd)) * 0.75);
+    }
+
+    // Concave folds between outcrops get less sky bounce. Bake once, in
+    // metres rather than texels, so the ledges read even in overcast moods.
+    let occluded = 0;
+    if (i > 1 && i < NX - 2 && j > 1 && j < NZ - 2) {
+      const dx = (HEIGHTS[k + 2] - y) / (XS[i + 2] - x) + (HEIGHTS[k - 2] - y) / (x - XS[i - 2]);
+      const dz = (HEIGHTS[k + 2 * NX] - y) / (ZS[j + 2] - z) + (HEIGHTS[k - 2 * NX] - y) / (z - ZS[j - 2]);
+      occluded = clamp((dx + dz) * 0.24, 0, 0.53);
+    }
+    occlusion[k] = 1 - occluded;
+  }
+  geo.setAttribute('aBiome', new THREE.BufferAttribute(biomes, 4));
+  geo.setAttribute('aSkyAccess', new THREE.BufferAttribute(occlusion, 1));
+  return geo;
+}
+
+export function createTerrain({ lowPower = false } = {}) {
+  const geo = createGroundGeometry();
   const lanternUniform = LANTERN_POSITIONS.map((p) => new THREE.Vector3(...p));
   while (lanternUniform.length < 8) lanternUniform.push(new THREE.Vector3(0, -500, 0));
 
@@ -508,6 +633,17 @@ export function createTerrain() {
     fragmentShader: terrainFrag,
   });
   const mesh = new THREE.Mesh(geo, mat);
-  mesh.frustumCulled = false;
+  mesh.name = 'Michi · coast and seabed';
+  const stones = new THREE.Mesh(
+    createStoneGeometry(TRAILS, terrainHeight, shoreZ, lowPower),
+    new THREE.ShaderMaterial({
+      defines: { INLAID_STONE: 1 },
+      uniforms: mat.uniforms,
+      vertexShader: terrainVert,
+      fragmentShader: terrainFrag,
+    }),
+  );
+  stones.name = 'Michi · stepping stones and shingle';
+  mesh.add(stones);
   return mesh;
 }

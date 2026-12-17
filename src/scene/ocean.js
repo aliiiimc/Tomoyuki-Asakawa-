@@ -1,63 +1,25 @@
 import * as THREE from 'three';
 import { U } from '../engine/uniforms.js';
 import { NOISE, COMMON_UNIFORMS, SKY, FOG } from '../gl/chunks.js';
-import { SHORE_GLSL, shoreZ, BEACH_X_MAX, PIER_POS } from '../world/terrain.js';
-
-const WAVES = /* glsl */ `
-#define NW 7
-const vec2 WD[NW] = vec2[NW](vec2(0.18, 1.0), vec2(-0.55, 1.0), vec2(0.72, 1.0), vec2(-0.12, 1.0), vec2(1.0, 0.55), vec2(-0.9, 0.7), vec2(0.35, -1.0));
-const float WL[NW] = float[NW](66.0, 38.0, 22.5, 13.8, 8.6, 5.3, 3.4);
-const float WA[NW] = float[NW](0.95, 0.55, 0.34, 0.2, 0.11, 0.065, 0.04);
-uniform float uWaveTime, uWaveHeight, uChop;
-float gShore = 1.0;
-
-vec3 waves(vec2 p, float lod, int count, float fadeK, out vec3 T, out vec3 B){
-  vec3 disp = vec3(0.);
-  T = vec3(1., 0., 0.); B = vec3(0., 0., 1.);
-  for (int i = 0; i < NW; i++){
-    if (i >= count) break;
-    vec2 d = normalize(WD[i]);
-    float k = 6.28318 / WL[i];
-    float c = sqrt(9.8 / k);
-    float fade = clamp(1.0 - lod / (WL[i] * fadeK), 0.0, 1.0);
-    float A = WA[i] * uWaveHeight * gShore * fade;
-    float s = uChop * 0.55 * gShore * fade;
-    float ph = k * (dot(d, p) + c * uWaveTime) + float(i) * 1.7;
-    float sn = sin(ph), cs = cos(ph);
-    disp.x += (s / k) * d.x * cs;
-    disp.z += (s / k) * d.y * cs;
-    disp.y += A * sn;
-    T += vec3(-s * d.x * d.x * sn, A * k * d.x * cs, -s * d.x * d.y * sn);
-    B += vec3(-s * d.x * d.y * sn, A * k * d.y * cs, -s * d.y * d.y * sn);
-  }
-  return disp;
-}
-`;
+import { PIER_POS } from '../world/terrain.js';
+import { BATHYMETRY, DISPLACEMENT, createSeaGrid, createBathymetry, createSeaDetail } from './seaField.js';
+export { waveHeightAt } from './seaField.js';
 
 const vert = /* glsl */ `
 ${COMMON_UNIFORMS}
-${WAVES}
-${SHORE_GLSL}
-uniform float uTremble;
-uniform vec2 uTrembleCenter;
+${BATHYMETRY}
+${DISPLACEMENT}
 varying vec3 vWorld;
-varying vec2 vXZ;
+varying vec2 vSlope;
 varying float vCrest;
 void main(){
-  vec4 wp = modelMatrix * vec4(position, 1.0);
-  vec2 xz = wp.xz;
-  float lod = length(xz - cameraPosition.xz);
-  float sdv = xz.y - shoreZf(xz.x);
-  gShore = 1.0 - shoreMask(xz.x) * smoothstep(-48.0, 2.0, sdv) * 0.88;
-  vec3 T, B;
-  vec3 d = waves(xz, lod, 4, 28.0, T, B);
-  float tr = length(xz - uTrembleCenter);
-  d.y += uTremble * 0.22 * sin(tr * 1.3 - uTime * 7.0) * exp(-tr * 0.012);
-  wp.xyz += d;
-  vWorld = wp.xyz;
-  vXZ = xz;
-  vCrest = clamp(d.y / max(0.35, uWaveHeight * 1.15), 0.0, 1.0);
-  gl_Position = projectionMatrix * viewMatrix * wp;
+  vec2 p = position.xz + cameraPosition.xz;
+  float deep = smoothstep(0.0, 9.0, -bedAt(p));
+  vec3 wave = surface(p, length(position.xz), deep);
+  vWorld = vec3(p.x, wave.x, p.y);
+  vSlope = wave.yz;
+  vCrest = clamp(wave.x / max(0.2, uWaveHeight), 0.0, 1.0);
+  gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
 }
 `;
 
@@ -66,208 +28,197 @@ ${COMMON_UNIFORMS}
 ${NOISE}
 ${SKY}
 ${FOG}
-${WAVES}
-${SHORE_GLSL}
-uniform float uGlitter, uGlitterWidth, uTremble;
-uniform vec2 uTrembleCenter;
+${BATHYMETRY}
+uniform sampler2D uSeaDetail;
+uniform float uWaveTime, uWaveHeight, uChop, uGlitter, uGlitterWidth;
 uniform vec4 uRipples[12];
+uniform vec2 uPier;
 varying vec3 vWorld;
-varying vec2 vXZ;
+varying vec2 vSlope;
 varying float vCrest;
 
-void main(){
-  vec3 toCam = cameraPosition - vWorld;
-  float dist = length(toCam);
-  vec3 V = toCam / max(dist, 1e-4);
-  float lod = length(vXZ - cameraPosition.xz);
-
-  float sd = vXZ.y - shoreZf(vXZ.x);
-  float sm = shoreMask(vXZ.x);
-  gShore = 1.0 - sm * smoothstep(-48.0, 2.0, sd) * 0.88;
-  vec3 T, B;
-  waves(vXZ, lod, NW, 95.0, T, B);
-  vec3 N = normalize(cross(B, T));
-
-  // Painterly drifting micro-ripples + crisp close-up capillary ripples
-  float df = smoothstep(950.0, 40.0, dist);
-  vec2 q = vXZ * 0.28;
-  float e = 0.38;
-  float n0 = fbm3(q + vec2(uWaveTime * 0.22, uWaveTime * 0.1));
-  float nx = fbm3(q + vec2(e, 0.) + vec2(uWaveTime * 0.22, uWaveTime * 0.1));
-  float nz = fbm3(q + vec2(0., e) + vec2(uWaveTime * 0.22, uWaveTime * 0.1));
-  N.xz -= vec2(nx - n0, nz - n0) * (1.45 * df) * (0.55 + uChop);
-
-  float closeFade = smoothstep(95.0, 6.0, dist);
-  if (closeFade > 0.01){
-    vec2 cq = vXZ * 1.65;
-    float ce = 0.12;
-    float c0 = vnoise(cq + vec2(-uWaveTime * 0.65, uWaveTime * 0.48)) * 0.6 + vnoise(cq * 2.3 + vec2(uWaveTime * 0.9, -uWaveTime * 0.7)) * 0.4;
-    float cx = vnoise(cq + vec2(ce - uWaveTime * 0.65, uWaveTime * 0.48)) * 0.6 + vnoise((cq + vec2(ce, 0.)) * 2.3 + vec2(uWaveTime * 0.9, -uWaveTime * 0.7)) * 0.4;
-    float cz = vnoise(cq + vec2(-uWaveTime * 0.65, ce + uWaveTime * 0.48)) * 0.6 + vnoise((cq + vec2(0., ce)) * 2.3 + vec2(uWaveTime * 0.9, -uWaveTime * 0.7)) * 0.4;
-    N.xz -= vec2(cx - c0, cz - c0) * (1.35 * closeFade) * (0.45 + uChop * 0.7);
+// The ripples follow the actual displaced surface, not a screen-space plane.
+float rippleSlope(vec2 p, float dist, inout vec2 slope){
+  float glow = 0.0;
+  if (uRain > 0.01 && dist < 80.0){
+    vec2 cell = floor(p);
+    vec2 q = fract(p) - 0.5 - (hash22(cell) - 0.5) * 0.25;
+    float phase = fract(uTime * 1.4 + hash12(cell) * 7.0);
+    float dr = (length(q) - phase * 0.36) * 28.0;
+    slope += normalize(q + 1e-4) * exp(-dr * dr) * (1.0 - phase) * 0.22 * uRain * (1.0 - dist / 80.0);
   }
-
-  // Cello tremble
-  vec2 tv = vXZ - uTrembleCenter;
-  float tr = length(tv);
-  N.xz -= normalize(tv + 1e-4) * uTremble * 0.24 * cos(tr * 1.3 - uTime * 7.0) * exp(-tr * 0.012);
-
-  // Raindrop rings on the surface
-  float glowAdd = 0.0;
-  if (uRain > 0.01 && dist < 130.0){
-    vec2 rp = vXZ / 0.9;
-    vec2 cell = floor(rp);
-    vec2 fpos = fract(rp) - 0.5 - (hash22(cell) - 0.5) * 0.4;
-    float ph = fract(uTime * 1.4 + hash12(cell) * 7.0);
-    float ring = exp(-pow((length(fpos) - ph * 0.42) * 24.0, 2.0)) * (1.0 - ph);
-    N.xz += normalize(fpos + 1e-4) * ring * 0.55 * uRain * (1.0 - dist / 130.0);
-  }
-
-  // Interactive & musical harp rings
   for (int i = 0; i < 12; i++){
     vec4 r = uRipples[i];
     float age = uTime - r.z;
     if (age > 0.0 && age < 9.5){
-      vec2 dv = vXZ - r.xy;
-      float d = length(dv);
-      float rad = age * 4.8;
-      float w = 0.75 + age * 0.35;
-      float ring = exp(-pow((d - rad) / w, 2.0)) * (1.0 - age / 9.5) * r.w;
-      glowAdd += ring;
-      N.xz += normalize(dv + 1e-4) * ring * 0.2;
+      vec2 dv = p - r.xy;
+      if (dot(dv, dv) < 3600.0) {
+        float dr = (length(dv) - age * 4.8) / (0.34 + age * 0.21);
+        float ring = exp(-dr * dr) * (1.0 - age / 9.5) * r.w;
+        slope += normalize(dv + 1e-4) * ring * dr * 0.24;
+        glow += ring;
+      }
     }
   }
+  return glow;
+}
 
-  N = normalize(N);
+// Approximate the island silhouette along each reflected ray using the
+// actual coastal height field. No second scene render or screen-edge holes.
+float islandReflection(vec3 p, vec3 r, float dist){
+  float hit = 0.0;
+  #ifndef LOW_POWER
+  if (dist < 280.0 && r.y < 0.86 && p.z > -240.0){
+    float t = 1.8;
+    for (int i = 0; i < 7; i++){
+      float h = bedAt(p.xz + r.xz * t);
+      float dh = h - max(0.0, p.y + t * r.y);
+      float silhouette = smoothstep(-0.1 - 0.09 * t, 0.20 + 0.14 * t, dh);
+      hit = max(hit, silhouette * smoothstep(-0.9, 0.03 + 0.02 * t, h));
+      t *= 2.08;
+    }
+    hit *= (1.0 - smoothstep(185.0, 280.0, dist)) * (1.0 - smoothstep(0.64, 0.86, r.y)) * smoothstep(-240.0, -170.0, p.z);
+  }
+  #endif
+  return hit;
+}
+
+float lamplight(vec2 p, float height, vec3 R){
+  vec3 delta = vec3(p.x, height, p.y);
+  float align = max(dot(R, normalize(delta)), 0.0);
+  return (1.5 * pow(align, 105.0) + 0.3 * pow(align, 15.0) + 0.055) / (1.0 + 0.13 * dot(delta, delta));
+}
+
+void main(){
+  vec3 dv = cameraPosition - vWorld;
+  float dist = length(dv);
+  vec3 V = dv / max(dist, 0.0001);
+  vec2 p = vWorld.xz;
+  float depth = max(0.0, vWorld.y - bedAt(p));
+  float shoal = 1.0 - smoothstep(0.3, 5.0, depth);
+  float nearSea = 1.0 - smoothstep(70.0, 650.0, dist);
+  float t = uWaveTime;
+
+  // Two crossing, advected trains of ripples plus a shorter capillary set.
+  vec4 a = texture2D(uSeaDetail, p * vec2(0.039, 0.061) + t * vec2(0.012, -0.034), -0.45);
+  vec4 b = texture2D(uSeaDetail, p.yx * vec2(0.205, -0.145) + t * vec2(-0.082, -0.039) + 0.042 * a.gb);
+  vec2 micro = (a.rg - 0.5) * 0.23 + (b.gr - 0.5) * vec2(-0.12, 0.16);
+  // The horizontal footprint grows quickly at grazing angles. These
+  // long-period bands continue the swell beyond the vertex LODs and
+  // supply a scale cue even several hundred metres above the island.
+  vec4 current = texture2D(uSeaDetail, p * vec2(0.0067, 0.0109) + t * vec2(0.002, -0.011));
+  vec2 chop = (current.rg - 0.5) * 0.24;
+  #ifndef LOW_POWER
+    vec4 cap = texture2D(uSeaDetail, p * vec2(0.49, 0.84) + t * vec2(-0.12, -0.18));
+    vec4 wind = texture2D(uSeaDetail, p.yx * vec2(-0.0027, 0.0015) + t * vec2(0.004, 0.002));
+    chop += (wind.gr - 0.5) * vec2(0.11, -0.12);
+    micro += (cap.rg - 0.5) * 0.072 * (1.0 - smoothstep(16.0, 95.0, dist));
+  #endif
+  float offshore = 1.0 - smoothstep(1250.0, 3100.0, dist);
+  vec2 slope = vSlope + (micro * nearSea + chop * offshore) * (0.66 + uChop) * (1.0 - shoal * 0.38);
+  float ring = rippleSlope(p, dist, slope);
+  vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
   vec3 col;
-  float outAlpha = 1.0;
-
+  float alpha = 1.0;
   if (gl_FrontFacing){
     vec3 R = reflect(-V, N);
     R.y = abs(R.y);
-    float fres = 0.025 + 0.975 * pow(1.0 - max(dot(N, V), 0.0), 4.6);
-    vec3 refl = skyGradient(R) + starField(R) * 0.85;
-    refl *= 1.0 - 0.32 * uCloudCover * (1.0 - uCloudBreak);
+    float skyMask = 1.0 - 0.86 * islandReflection(vWorld, R, dist);
+    float fresnel = 0.022 + 0.978 * pow(1.0 - clamp(dot(V, N), 0.0, 1.0), 5.0);
+    vec3 sky = skyGradient(R) * (1.0 - 0.32 * uCloudCover * (1.0 - uCloudBreak));
+    vec3 reflected = mix(uLand * 1.8 + uFogColor * 0.18, sky, skyMask);
+    float backlight = pow(max(dot(-V, uMoonDir), 0.0), 3.0);
+    vec3 turquoise = vec3(0.016, 0.104, 0.111) * (uSkyHorizon * 2.0 + 0.4);
+    vec3 body = uWaterDeep * (0.56 + a.b * 0.4 + current.b * 0.94);
+    body += turquoise * (current.b * 0.19 + 0.09 * current.a);
+    body += turquoise * (0.10 + 0.72 * shoal + (0.25 + 0.82 * backlight) * vCrest);
+    col = mix(body, reflected, fresnel);
 
-    // Rich Whistler/Ghibli deep water body + subsurface emerald/teal wave-crest glow
-    vec3 body = uWaterDeep * (0.55 + 0.45 * N.y);
-    float sssAngle = pow(max(dot(V, -uMoonDir + N * 0.45), 0.0), 3.0);
-    vec3 sssTint = mix(uWaterDeep * 2.4 + vec3(0.02, 0.12, 0.13), uGlow * 0.32, 0.32);
-    body += sssTint * (vCrest * 0.75 + 0.25) * (0.28 + sssAngle * 1.4) * (0.4 + 0.6 * uMoonVisible);
+    // Broaden highlights once sub-pixel wavelets enter smaller mip levels.
+    float alignment = max(dot(R, uMoonDir), 0.0);
+    float exponent = mix(90.0, mix(920.0, 145.0, uGlitterWidth), nearSea);
+    float path = pow(alignment, exponent) * (0.28 + 1.2 * nearSea) + pow(alignment, exponent * 0.18) * 0.075;
+    col += uWaterLight * path * uGlitter * (1.0 - uCloudCover * 0.44 * (1.0 - uCloudBreak)) * skyMask;
 
-    col = mix(body, refl, clamp(fres, 0.0, 1.0));
-
-    // Painterly path of light
-    float shin = mix(620.0, 72.0, uGlitterWidth);
-    float sp = pow(max(dot(R, uMoonDir), 0.0), shin);
-    float broad = pow(max(dot(R, uMoonDir), 0.0), shin * 0.18);
-    float glintNoise = vnoise(vXZ * 1.15 + vec2(uWaveTime * 0.85, -uWaveTime * 0.5)) * vnoise(vXZ * 2.1 - vec2(uWaveTime * 0.65, uWaveTime * 0.75));
-    float sparkle = mix(0.85, 0.5 + 1.45 * smoothstep(0.28, 0.68, glintNoise), df);
-    float lit = min(2.2, sp * sparkle * 3.1 + broad * 0.055);
-    col += uWaterLight * lit * uGlitter * (0.45 + 0.55 * (1.0 - uCloudCover * 0.58 * (1.0 - uCloudBreak)));
-
-    // Warm shimmering reflection from the moored rowboat & pier lanterns in the bay!
-    vec2 boatLantern = vec2(${(PIER_POS.x + 5.2).toFixed(1)}, ${(PIER_POS.z - 14.5).toFixed(1)});
-    float bDist = length(vXZ - boatLantern);
-    if (bDist < 42.0){
-      float bShimmer = 0.65 + 0.35 * sin(N.x * 16.0 + uTime * 3.5) * cos(N.z * 16.0 - uTime * 2.8);
-      col += vec3(1.35, 0.82, 0.36) * exp(-bDist * 0.095) * bShimmer * 0.62;
+    // Two point lights, each reflected toward the eye. Pilings cast a
+    // contact shadow, and foam collects just against their seaward faces.
+    float contact = 0.0;
+    vec2 pier = p - uPier;
+    if (dot(pier, pier) < 45.0 * 45.0) {
+      float deck = (1.0 - smoothstep(0.9, 1.7, abs(pier.x))) * smoothstep(-17.0, -15.8, pier.y) * (1.0 - smoothstep(5.0, 6.0, pier.y));
+      vec2 piling = vec2(abs(pier.x) - 1.08, mod(pier.y - 4.4 + 1.7, 3.4) - 1.7);
+      contact = (1.0 - smoothstep(0.10, 0.46, length(piling))) * deck;
+      col *= 1.0 - 0.58 * deck;
+      float pierLight = lamplight(vec2(-0.52, -15.55) - pier, 3.52 - vWorld.y, R);
+      float bowLight = lamplight(vec2(4.07, -15.62) - pier, 0.9, R);
+      col += vec3(1.0, 0.49, 0.16) * (pierLight + bowLight) * (0.96 + 0.04 * sin(uTime * 4.8));
     }
 
-    // Luminous harp rings
-    col += (uWaterLight * 0.8 + uGlow * 0.3) * glowAdd * 0.95;
-
-    // Gentle whitecaps in heavy swells / storm
-    float capNoise = fbm3(vXZ * 0.22 + vec2(uWaveTime * 0.15, -uWaveTime * 0.2));
-    float whitecap = smoothstep(0.62, 0.95, vCrest * (0.6 + uChop * 0.75) * capNoise) * smoothstep(0.9, 2.2, uWaveHeight);
-    vec3 foamCol = uGlow * 0.48 + uWaterLight * 0.22 + uMoonColor * 0.12 * uMoonVisible;
-    col = mix(col, foamCol, whitecap * 0.55);
-
-    // Sandy beach shallows, cellular bubbly surf lace & seamless feathered depth fade
-    if (sm > 0.0 && sd > -54.0){
-      float sandY = sd > 0.0 ? sd * 0.072 : sd * 0.085;
-      float waterDepth = max(0.0, vWorld.y - sandY);
-      float shallow = smoothstep(-38.0, 0.0, sd) * sm;
-      col = mix(col, col * 0.75 + vec3(0.045, 0.078, 0.075), shallow * 0.52);
-
-      float nf = fbm3(vXZ * vec2(0.22, 0.55) + vec2(uWaveTime * 0.06, -uWaveTime * 0.22));
-      float bubbles = vnoise(vXZ * 2.8 + vec2(0.0, -uWaveTime * 0.45));
-      float ph = sd * 0.34 - uWaveTime * 1.08 + nf * 2.6;
-      float rollers = smoothstep(0.68, 0.98, sin(ph)) * smoothstep(-36.0, -1.5, sd);
-      // Frothy lace right at the water-sand contact line
-      float contactFoam = smoothstep(0.95, 0.05, waterDepth) * smoothstep(0.0, 0.08, waterDepth + 0.06) * (0.55 + 0.45 * bubbles);
-      float foam = clamp((rollers * (0.55 + 0.45 * bubbles) + contactFoam * 1.15) * smoothstep(0.24, 0.58, nf + shallow * 0.32), 0.0, 1.0) * sm;
-      col = mix(col, foamCol * 1.08, foam * 0.88);
-
-      // Feathered shoreline alpha eliminates the hard polygon intersection line!
-      float edgeAlpha = smoothstep(0.0, 0.48, waterDepth + foam * 0.28);
-      outAlpha = mix(1.0, edgeAlpha, sm * smoothstep(-8.0, -0.5, sd));
+    // Optical thickness grows at grazing angles. The exposed beach, cliffs
+    // and skerries all share the same moving contact line and breaking foam.
+    float lace = b.a * 0.27 + a.a * 0.19 + b.b * 0.50;
+    #ifndef LOW_POWER
+      vec2 foamUV = p * vec2(1.44, 1.78) + b.gb * 0.21 + a.gr * 0.13 - t * vec2(0.07, 0.24);
+      float bubbles = texture2D(uSeaDetail, foamUV).a;
+      float fineLace = bubbles * 0.46 + cap.a * 0.27 + b.a * 0.20 + cap.b * 0.31;
+      lace = mix(lace, fineLace, 1.0 - smoothstep(6.0, 28.0, dist));
+    #endif
+    float edge = 1.0 - smoothstep(0.015, 0.18 + 0.29 * a.b, depth);
+    float phase = depth * 5.2 + t * 1.15 + a.b * 3.2 + b.b * 0.44;
+    float breaker = smoothstep(0.60, 0.98, sin(phase)) * (1.0 - smoothstep(0.18, 2.25, depth));
+    float caps = smoothstep(0.64, 1.02, vCrest + a.b * 0.29) * smoothstep(0.88, 2.45, uWaveHeight);
+    float foam = clamp((edge + contact) * (0.43 + 0.68 * lace) + breaker * (0.16 + 0.72 * lace) + caps * lace, 0.0, 1.0);
+    vec3 foamLight = uSkyHorizon * 0.36 + uWaterLight * 0.20 + uMoonColor * 0.095 * uMoonVisible;
+    col = mix(col, foamLight, foam * 0.88);
+    alpha = 1.0 - exp(-depth * 0.56 / max(0.32, V.y)) * (1.0 - 0.73 * fresnel) * (1.0 - foam);
+    alpha *= smoothstep(0.0, 0.05, depth);
+    col += (uWaterLight * 0.58 + uGlow * 0.24) * ring;
+    col = applyFog(col, vWorld);
+    // Meet the skydome beyond the mist even in the highest aerial shot.
+    if (dist > 210.0) {
+      float grazing = (1.0 - smoothstep(0.0, 0.008, abs(V.y))) * smoothstep(210.0, 820.0, dist);
+      float fade = max(grazing, smoothstep(2600.0, 6400.0, dist));
+      col = mix(col, skyColor(-V, false), fade);
     }
   } else {
-    // Seen from underwater: luminous Snell's window & dancing caustics
-    vec3 Vd = -V;
-    float win = smoothstep(0.56, 0.78, Vd.y);
-    vec3 skyc = skyGradient(normalize(vec3(Vd.x, max(Vd.y, 0.2), Vd.z))) * 1.15 + uMoonColor * pow(max(dot(Vd, uMoonDir), 0.), 8.0) * 0.65;
-    float caust = vnoise(vXZ * 0.22 + uTime * 0.25) * vnoise(vXZ * 0.31 - uTime * 0.2 + 4.0);
-    caust = pow(caust, 1.45) * 2.4;
-    vec3 inner = uFogColor * 0.55 * (1.0 + caust * 0.65);
-    col = mix(inner, skyc + caust * 0.24, win) + uWaterLight * glowAdd * 0.55;
+    // Snell's window: beyond the critical angle the sea reflects itself.
+    vec3 transmitted = refract(-V, -N, 1.333);
+    float incidence = dot(-V, N);
+    float windowMask = smoothstep(0.661, 0.76, incidence);
+    vec3 sky = skyGradient(transmitted) + uMoonColor * pow(max(dot(transmitted, uMoonDir), 0.0), 85.0) * uMoonVisible;
+    vec3 inner = seaScatter(reflect(-V, -N)) + uWaterLight * (0.012 + 0.024 * a.a);
+    col = mix(inner, sky * 0.74, windowMask) + uWaterLight * ring * 0.55;
+    col = applyFog(col, vWorld);
   }
-
-  col = applyFog(col, vWorld);
-  gl_FragColor = vec4(col, outAlpha);
+  gl_FragColor = vec4(col, alpha);
 }
 `;
 
-export function createOcean() {
-  const SEG = 230;
-  const EXT = 7000;
-  const geo = new THREE.PlaneGeometry(2, 2, SEG, SEG);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    pos.setXY(i, Math.sign(x) * Math.abs(x) ** 3 * EXT, Math.sign(y) * Math.abs(y) ** 3 * EXT);
-  }
-  geo.rotateX(-Math.PI / 2);
-  geo.computeBoundingSphere();
-
-  const mat = new THREE.ShaderMaterial({
-    uniforms: { ...U },
+export function createOcean({ lowPower = false } = {}) {
+  const bathymetry = createBathymetry();
+  const detail = createSeaDetail(lowPower);
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      ...U,
+      uBathymetry: { value: bathymetry },
+      uSeaDetail: { value: detail },
+      uPier: { value: new THREE.Vector2(PIER_POS.x, PIER_POS.z) },
+    },
+    defines: lowPower ? { LOW_POWER: 1 } : {},
     vertexShader: vert,
     fragmentShader: frag,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
     transparent: true,
     depthWrite: true,
   });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.set(-50, 0, -120);
+  material.addEventListener('dispose', () => {
+    bathymetry.dispose();
+    detail.dispose();
+  });
+  const mesh = new THREE.Mesh(createSeaGrid(lowPower), material);
+  mesh.name = 'Tide • bathymetric ocean';
   mesh.renderOrder = -1;
   mesh.frustumCulled = false;
   return mesh;
-}
-
-const WD = [[0.18, 1], [-0.55, 1], [0.72, 1], [-0.12, 1]].map(([x, y]) => {
-  const l = Math.hypot(x, y);
-  return [x / l, y / l];
-});
-const WL = [66, 38, 22.5, 13.8];
-const WA = [0.95, 0.55, 0.34, 0.2];
-const smooth = (a, b, x) => {
-  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
-export function waveHeightAt(x, z) {
-  const sd = z - shoreZ(x);
-  const sm = smooth(BEACH_X_MAX + 10, BEACH_X_MAX - 14, x);
-  if (sm > 0.5 && sd > 2) return -10;
-  const f = 1 - sm * smooth(-48, 2, sd) * 0.88;
-  let y = 0;
-  for (let i = 0; i < 4; i++) {
-    const k = (Math.PI * 2) / WL[i];
-    const c = Math.sqrt(9.8 / k);
-    const ph = k * (WD[i][0] * x + WD[i][1] * z + c * U.uWaveTime.value) + i * 1.7;
-    y += WA[i] * U.uWaveHeight.value * f * Math.sin(ph);
-  }
-  return y;
 }

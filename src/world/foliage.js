@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { canopy, meadow } from './botany.js';
+import { coastalCraft, memoryFigure, obstacleField } from './coastalCraft.js';
 import { U } from '../engine/uniforms.js';
 import { NOISE, COMMON_UNIFORMS, SKY, FOG, PAINTERLY_LIGHT } from '../gl/chunks.js';
 import {
@@ -98,7 +100,7 @@ function taperedTube(curve, segs, rStart, rEnd, radialSegs = 8, rankVal = null, 
     for (let j = 0; j < radialSegs; j++) {
       const a = i * ring + j;
       const b = (i + 1) * ring + j;
-      idx.push(a, b, a + 1, b, b + 1, a + 1);
+      idx.push(a, a + 1, b, b, a + 1, b + 1);
     }
   }
   const g = new THREE.BufferGeometry();
@@ -114,189 +116,6 @@ function taperedTube(curve, segs, rStart, rEnd, radialSegs = 8, rankVal = null, 
   return g;
 }
 
-function withRank(geo, rankVal = 0) {
-  const rk = new Float32Array(geo.attributes.position.count);
-  rk.fill(rankVal);
-  geo.setAttribute('aRank', new THREE.BufferAttribute(rk, 1));
-  return geo;
-}
-
-// ---- High-Resolution 512px Botanical Atlases (Crisp Pine Needles, Ghibli Leaf Sprays, Flowers, Susuki)
-function makePinePadAtlas() {
-  const cols = 2, S = 512;
-  const cv = document.createElement('canvas');
-  cv.width = cols * S;
-  cv.height = S;
-  const ctx = cv.getContext('2d');
-  for (let c = 0; c < cols; c++) {
-    const r = rng(501 + c * 97);
-    ctx.save();
-    ctx.translate(c * S + S / 2, S * 0.54);
-    // Layered horizontal niwaki pine cloud-pad: dark interior base -> mid needles -> sunlit top needle fans
-    for (let layer = 0; layer < 3; layer++) {
-      const count = layer === 0 ? 110 : layer === 1 ? 150 : 120;
-      for (let k = 0; k < count; k++) {
-        const a = r() * Math.PI * 2;
-        const d = Math.pow(r(), 0.65) * S * (0.37 - layer * 0.03);
-        const x = Math.cos(a) * d * 1.18;
-        const y = Math.sin(a) * d * 0.52 - layer * S * 0.035;
-        const lum = (0.48 + layer * 0.24) * (0.82 + r() * 0.34);
-        const R = Math.min(255, 28 * lum) | 0;
-        const G = Math.min(255, 62 * lum) | 0;
-        const B = Math.min(255, 44 * lum) | 0;
-        ctx.strokeStyle = `rgb(${R},${G},${B})`;
-        ctx.lineWidth = 2.0 + r() * 1.6;
-        ctx.lineCap = 'round';
-        // Upward-curving pine needle fan (5 needles radiating from fascicle)
-        const baseAng = -Math.PI / 2 + (x / (S * 0.42)) * 0.85 + (r() - 0.5) * 0.5;
-        for (let n = -2; n <= 2; n++) {
-          const na = baseAng + n * 0.24 + (r() - 0.5) * 0.08;
-          const nl = S * (0.058 + r() * 0.048);
-          ctx.beginPath();
-          ctx.moveTo(x, y);
-          ctx.lineTo(x + Math.cos(na) * nl, y + Math.sin(na) * nl);
-          ctx.stroke();
-        }
-      }
-    }
-    ctx.restore();
-  }
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  tex.generateMipmaps = true;
-  return tex;
-}
-
-function makeLeafSprayAtlas() {
-  const cols = 3, S = 384;
-  const cv = document.createElement('canvas');
-  cv.width = cols * S;
-  cv.height = S;
-  const ctx = cv.getContext('2d');
-  for (let c = 0; c < cols; c++) {
-    const r = rng(811 + c * 43);
-    ctx.save();
-    ctx.translate(c * S + S / 2, S / 2);
-    const leaves = c === 2 ? 125 : 165;
-    for (let k = 0; k < leaves; k++) {
-      const t = k / leaves;
-      const a = r() * Math.PI * 2;
-      const d = Math.pow(r(), 0.65) * S * 0.39;
-      const x = Math.cos(a) * d;
-      const y = Math.sin(a) * d * 0.86;
-      const ang = a + (r() - 0.5) * 1.05;
-      const rx = S * (0.034 + r() * 0.032);
-      const ry = rx * (0.4 + r() * 0.22);
-      const top = 1 - (y / (S * 0.42) * 0.5 + 0.5);
-      const g = (0.52 + t * 0.48) * (0.76 + top * 0.42);
-      const R = c === 2 ? 62 : 70;
-      const G = c === 2 ? 108 : 124;
-      const B = c === 2 ? 46 : 44;
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(ang);
-      ctx.fillStyle = `rgb(${Math.min(255, R * g | 0)},${Math.min(255, G * g | 0)},${Math.min(255, B * g | 0)})`;
-      ctx.beginPath();
-      ctx.moveTo(-rx, 0);
-      ctx.quadraticCurveTo(0, -ry * 1.45, rx, 0);
-      ctx.quadraticCurveTo(0, ry * 1.45, -rx, 0);
-      ctx.fill();
-      // Subtle painted central leaf vein
-      ctx.strokeStyle = `rgba(${Math.min(255, (R + 35) * g | 0)},${Math.min(255, (G + 38) * g | 0)},${Math.min(255, (B + 20) * g | 0)},0.35)`;
-      ctx.lineWidth = 0.9;
-      ctx.beginPath();
-      ctx.moveTo(-rx * 0.75, 0);
-      ctx.lineTo(rx * 0.75, 0);
-      ctx.stroke();
-      ctx.restore();
-    }
-    ctx.restore();
-  }
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  tex.generateMipmaps = true;
-  return tex;
-}
-
-function makeFlowerAtlas() {
-  const cols = 5, S = 192; // Cols 0..3 = wildflowers, Col 4 = Silvery-Gold Susuki Pampas Plume!
-  const cv = document.createElement('canvas');
-  cv.width = cols * S;
-  cv.height = S;
-  const ctx = cv.getContext('2d');
-  const kinds = [
-    { petal: '#faf6ee', heart: '#ebb834', n: 13, r: 0.21 }, // daisy
-    { petal: '#f4d348', heart: '#d2961c', n: 5, r: 0.16 },  // buttercup
-    { petal: '#efa8c5', heart: '#e2bc4a', n: 8, r: 0.22 },  // cosmos
-    { petal: '#92b9ee', heart: '#f7ea9f', n: 5, r: 0.14 },  // forget-me-not
-  ];
-  for (let i = 0; i < 4; i++) {
-    ctx.save();
-    ctx.translate(i * S, 0);
-    const cx = S / 2, cy = S * 0.29;
-    ctx.strokeStyle = '#3c6022';
-    ctx.lineWidth = S * 0.025;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(cx, S);
-    ctx.quadraticCurveTo(cx + S * 0.05, S * 0.62, cx, cy);
-    ctx.stroke();
-    // Stem leaves
-    ctx.fillStyle = '#4a722a';
-    ctx.beginPath();
-    ctx.ellipse(cx + S * 0.08, S * 0.7, S * 0.085, S * 0.026, -0.55, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(cx - S * 0.07, S * 0.56, S * 0.075, S * 0.022, 0.5, 0, Math.PI * 2);
-    ctx.fill();
-    const k = kinds[i];
-    for (let p = 0; p < k.n; p++) {
-      const a = (p / k.n) * Math.PI * 2;
-      ctx.fillStyle = k.petal;
-      ctx.beginPath();
-      ctx.ellipse(cx + Math.cos(a) * S * k.r * 0.56, cy + Math.sin(a) * S * k.r * 0.44, S * k.r * 0.48, S * k.r * 0.16, a, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.fillStyle = k.heart;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, S * k.r * 0.26, S * k.r * 0.22, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-  // Col 4: Feathery Japanese Susuki (Miscanthus pampas plume) catching moon/golden light
-  ctx.save();
-  ctx.translate(4 * S, 0);
-  const r = rng(991);
-  ctx.strokeStyle = '#5c6638';
-  ctx.lineWidth = 3.2;
-  ctx.beginPath();
-  ctx.moveTo(S * 0.5, S);
-  ctx.quadraticCurveTo(S * 0.48, S * 0.55, S * 0.56, S * 0.14);
-  ctx.stroke();
-  for (let i = 0; i < 48; i++) {
-    const t = i / 48;
-    const sy = S * (0.52 - t * 0.4);
-    const sx = S * (0.49 + t * 0.07);
-    const side = (i % 2 ? 1 : -1) * (0.3 + r() * 0.7);
-    ctx.strokeStyle = `rgba(238, 228, 202, ${0.45 + r() * 0.45})`;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(sx, sy);
-    ctx.quadraticCurveTo(sx + side * S * 0.12, sy - S * 0.06, sx + side * S * 0.22 * (1 - t * 0.5), sy + S * 0.02);
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  tex.generateMipmaps = true;
-  return tex;
-}
-
-// ---- Shaders: Textured 3D Bark, Weathered Cedar Timber, Volumetric Crown Foliage, Multi-Blade Grass & Sculpted Granite
 const barkVert = /* glsl */ `
 attribute float aRank;
 uniform float uTime, uWind, uPines;
@@ -355,79 +174,6 @@ void main(){
 }
 `;
 
-// Volumetric 3D Crown Cluster Shader (shades the entire tree canopy as a cohesive 3D volume!)
-const clusterVert = /* glsl */ `
-${COMMON_UNIFORMS}
-uniform float uCols, uPines, uUsePineMask, uAspectY;
-attribute vec4 aData;  // x: scale, y: seed, z: atlas col, w: rank
-attribute vec4 aCrown; // xyz: tree crown center, w: crown radius
-attribute vec3 aTint;
-varying vec2 vUv;
-varying vec3 vWorld;
-varying vec4 vCrown;
-varying vec3 vTint;
-varying float vVis;
-varying float vLocalY;
-void main(){
-  vec3 center = (instanceMatrix * vec4(0., 0., 0., 1.)).xyz;
-  vec3 toCam = normalize(cameraPosition - center);
-  vec3 right = normalize(cross(vec3(0., 1., 0.), toCam));
-  vec3 up = normalize(cross(toCam, right));
-
-  float rot = (aData.y - 0.5) * 0.45 + sin(uTime * (1.15 + aData.y * 0.5) + center.x * 0.16) * 0.07 * (0.35 + uWind);
-  float cr = cos(rot), sr = sin(rot);
-  vec2 q = vec2(position.x * cr - position.y * sr, (position.x * sr + position.y * cr) * uAspectY);
-  float s = aData.x;
-  float sway = uWind * (0.12 + 0.16 * uWind) * sin(uTime * (1.35 + aData.y * 0.6) + aData.y * 12.0 + center.x * 0.1);
-  vec3 wp = center + right * (q.x * s + sway) + up * (q.y * s);
-
-  vWorld = wp;
-  vUv = vec2((position.x + 0.5 + aData.z) / uCols, position.y + 0.5);
-  vCrown = aCrown;
-  vTint = aTint;
-  vLocalY = position.y + 0.5;
-  vVis = uUsePineMask > 0.5 ? (aData.w <= uPines ? 1.0 : 0.0) : 1.0;
-  gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
-}
-`;
-
-const clusterFrag = /* glsl */ `
-${COMMON_UNIFORMS}
-${NOISE}
-${SKY}
-${FOG}
-${PAINTERLY_LIGHT}
-uniform sampler2D uMap;
-uniform float uTranslucency, uDarkenNight;
-varying vec2 vUv;
-varying vec3 vWorld;
-varying vec4 vCrown;
-varying vec3 vTint;
-varying float vVis;
-varying float vLocalY;
-void main(){
-  if (vVis < 0.5) discard;
-  vec4 t = texture2D(uMap, vUv);
-  if (t.a < 0.34) discard;
-
-  // Cohesive 3D canopy normal & interior ambient occlusion across the whole crown!
-  vec3 crownOff = (vWorld - vCrown.xyz) / max(vCrown.w, 0.5);
-  vec3 N = normalize(crownOff + vec3(0.0, 0.55 + (vLocalY - 0.5) * 0.45, 0.0));
-  float crownRadial = clamp(length(crownOff), 0.0, 1.3);
-  float canopyAO = mix(0.46, 1.06, smoothstep(0.05, 0.95, crownRadial * 0.65 + (crownOff.y * 0.5 + 0.5) * 0.55));
-
-  vec3 V = normalize(cameraPosition - vWorld);
-  vec3 albedo = t.rgb * vTint;
-  albedo = mix(albedo, mix(uLand * 0.92, albedo * 0.52, 0.45), uDarkenNight * (1.0 - uSnow * 0.55));
-  albedo = mix(albedo, vec3(0.85, 0.89, 0.94), uSnow * smoothstep(0.18, 0.82, N.y) * smoothstep(0.35, 0.75, vLocalY) * 0.72);
-
-  vec3 col = painterlyLight(albedo, N, V, 0.78, uTranslucency, canopyAO);
-  col = applyFog(col, vWorld);
-  gl_FragColor = vec4(col, 1.0);
-}
-`;
-
-// Multi-blade Grass Tuft Shader (3 curved blades per instance = 96,000+ blades!)
 const grassVert = /* glsl */ `
 ${COMMON_UNIFORMS}
 attribute vec4 aP;  // xyz root, w seed
@@ -450,7 +196,7 @@ void main(){
   float windForce = (0.22 + uWind * 0.92) * (0.65 + 0.55 * gust);
   float lean = (0.16 + aP.w * 0.24) + windForce;
   vec3 p = aP.xyz + local;
-  p.y *= 1.0 - h * 0.10 * clamp(windForce, 0.0, 1.2);
+  p.y -= local.y * h * 0.10 * clamp(windForce, 0.0, 1.2);
   p.x += h * h * lean * 0.42 * aAH.y;
   p.z += h * h * (lean * 0.16 + sin(aP.w * 19.0) * 0.14) * aAH.y;
 
@@ -480,53 +226,6 @@ void main(){
   albedo = mix(albedo, vec3(0.86, 0.89, 0.94), uSnow * vH * 0.78);
   vec3 N = normalize(vec3(0.14 * sin(vSeed * 20.0), 1.0, 0.14 * cos(vSeed * 20.0)));
   vec3 col = painterlyLight(albedo, N, V, 0.74, 0.95 * vH, 0.48 + 0.52 * vH);
-  col = applyFog(col, vWorld);
-  gl_FragColor = vec4(col, 1.0);
-}
-`;
-
-// 3D Cross-card Wildflowers & Susuki Pampas Plumes
-const flowerVert = /* glsl */ `
-${COMMON_UNIFORMS}
-uniform float uCols;
-attribute vec4 aData; // x: scale, y: seed, z: kind (0..4), w: yaw
-attribute vec3 aPos;
-varying vec2 vUv;
-varying vec3 vWorld;
-varying float vH;
-varying float vKind;
-void main(){
-  float h = position.y;
-  float cy = cos(aData.w), sy = sin(aData.w);
-  vec3 lp = vec3(position.x * cy - position.z * sy, position.y, position.x * sy + position.z * cy) * aData.x;
-  float swayAmt = aData.z > 3.5 ? (0.28 + uWind * 0.85) : (0.16 + uWind * 0.58);
-  float sway = swayAmt * sin(uTime * (1.45 + aData.y * 0.65) + aPos.x * 0.13 + aPos.z * 0.11) * h * h;
-  vec3 wp = aPos + lp + vec3(sway * 0.3, 0.0, sway * 0.14);
-  vWorld = wp;
-  vUv = vec2((uv.x + aData.z) / uCols, uv.y);
-  vH = h;
-  vKind = aData.z;
-  gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
-}
-`;
-
-const flowerFrag = /* glsl */ `
-${COMMON_UNIFORMS}
-${NOISE}
-${SKY}
-${FOG}
-${PAINTERLY_LIGHT}
-uniform sampler2D uMap;
-varying vec2 vUv;
-varying vec3 vWorld;
-varying float vH;
-varying float vKind;
-void main(){
-  vec4 t = texture2D(uMap, vUv);
-  if (t.a < 0.36) discard;
-  vec3 V = normalize(cameraPosition - vWorld);
-  float trans = vKind > 3.5 ? 1.15 : 0.78;
-  vec3 col = painterlyLight(t.rgb, vec3(0.0, 1.0, 0.0), V, 0.65, trans, 0.82 + 0.18 * vH);
   col = applyFog(col, vWorld);
   gl_FragColor = vec4(col, 1.0);
 }
@@ -621,28 +320,25 @@ void main(){
 }
 `;
 
-// Build a fast, lush 2-blade crossed botanical grass tuft geometry (4x faster rasterization!)
+// Each sedge blade folds along a raised midrib, ending at a single tip.
 function buildGrassTuftGeometry() {
-  const blades = [
-    { dx: 0, dz: 0, yaw: 0.15, tilt: 0.08, h: 1.0, w: 0.115 },
-    { dx: -0.06, dz: 0.04, yaw: 1.25, tilt: 0.16, h: 0.85, w: 0.105 },
-  ];
-  const geos = blades.map((b) => {
-    const g = new THREE.PlaneGeometry(b.w, b.h, 1, 2);
-    g.translate(0, b.h / 2, 0);
-    const p = g.attributes.position;
-    const uv = g.attributes.uv;
-    for (let i = 0; i < p.count; i++) {
-      const vy = uv.getY(i);
-      p.setX(i, p.getX(i) * (1 - vy * 0.88));
-      p.setZ(i, p.getZ(i) + vy * vy * b.tilt);
-    }
-    g.rotateY(b.yaw);
-    g.translate(b.dx, 0, b.dz);
-    g.computeVertexNormals();
-    return g;
-  });
-  return mergeGeos(geos);
+  const pos = [], uv = [], idx = [];
+  for (const [a, h, w] of [[.21, 1, .039], [2.38, .78, .036], [4.32, .86, .030]]) {
+    const c = Math.cos(a), s = Math.sin(a);
+    const i = pos.length / 3;
+    const pt = (x, y, z, u) => {
+      pos.push(x*c - z*s, y*h, x*s + z*c);
+      uv.push(u, y);
+    };
+    pt(-w, 0, 0, 0); pt(w, 0, 0, 1);
+    pt(0, .41, .069, .5); pt(.02, 1, .20, .5);
+    idx.push(i, i+2, i+1, i, i+3, i+2, i+1, i+2, i+3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  return g;
 }
 
 function makeRockGeometry(seed, radiusX, radiusY, radiusZ) {
@@ -664,47 +360,9 @@ function makeRockGeometry(seed, radiusX, radiusY, radiusZ) {
   return g;
 }
 
-function buildClusters(atlas, cols, items, { translucency = 0.55, usePineMask = false, darkenNight = 0, aspectY = 1.0 } = {}) {
-  const geo = new THREE.PlaneGeometry(1, 1);
-  const n = items.length;
-  const mesh = new THREE.InstancedMesh(geo, null, n);
-  const data = new Float32Array(n * 4);
-  const crown = new Float32Array(n * 4);
-  const tint = new Float32Array(n * 3);
-  const m = new THREE.Matrix4();
-  items.forEach((it, i) => {
-    m.makeTranslation(it.pos[0], it.pos[1], it.pos[2]);
-    mesh.setMatrixAt(i, m);
-    data.set([it.scale, it.seed, it.col, it.rank ?? 0], i * 4);
-    crown.set(it.crown, i * 4);
-    tint.set(it.tint || [1, 1, 1], i * 3);
-  });
-  geo.setAttribute('aData', new THREE.InstancedBufferAttribute(data, 4));
-  geo.setAttribute('aCrown', new THREE.InstancedBufferAttribute(crown, 4));
-  geo.setAttribute('aTint', new THREE.InstancedBufferAttribute(tint, 3));
-  mesh.material = new THREE.ShaderMaterial({
-    uniforms: {
-      ...U,
-      uMap: { value: atlas },
-      uCols: { value: cols },
-      uTranslucency: { value: translucency },
-      uUsePineMask: { value: usePineMask ? 1 : 0 },
-      uDarkenNight: { value: darkenNight },
-      uAspectY: { value: aspectY },
-    },
-    vertexShader: clusterVert,
-    fragmentShader: clusterFrag,
-    side: THREE.DoubleSide,
-  });
-  mesh.frustumCulled = false;
-  return mesh;
-}
-
-export function createFoliage() {
+export function createFoliage({ lowPower = false } = {}) {
   const group = new THREE.Group();
-  const pineAtlas = makePinePadAtlas();
-  const leafAtlas = makeLeafSprayAtlas();
-  const flowerAtlas = makeFlowerAtlas();
+  const obstacles = obstacleField();
   const barkTex = createBarkTexture();
   const woodTex = createCedarWoodTexture();
   const detailTex = createTerrainDetailTexture();
@@ -760,6 +418,7 @@ export function createFoliage() {
       base.clone().add(new THREE.Vector3(leanX * 0.76 + (rPine() - 0.5) * H * 0.12, H * 0.62, leanZ * 0.7)),
       base.clone().add(new THREE.Vector3(leanX, H * 0.88, leanZ)),
     ];
+    obstacles.add(trunkPts[1].x, trunkPts[1].z, base.y, base.y + H, H * .052, rank);
     const trunkCurve = new THREE.CatmullRomCurve3(trunkPts);
     pineWoodGeos.push(taperedTube(trunkCurve, 10, H * 0.048, H * 0.012, 7, rank, 4.0));
 
@@ -793,12 +452,17 @@ export function createFoliage() {
       for (let k = 0; k < padCount; k++) {
         const off = new THREE.Vector3((rPine() - 0.5) * bLen * 0.85, (rPine() - 0.3) * bLen * 0.22, (rPine() - 0.5) * bLen * 0.85);
         const pp = bEnd.clone().add(off);
+        if (off.length() > H * .072) {
+          const fork = bEnd.clone().lerp(pp,.5);
+          fork.y -= H * .018;
+          pineWoodGeos.push(taperedTube(new THREE.CatmullRomCurve3([bEnd, fork, pp]), 2, .048, .014, 4, rank, .65));
+        }
         const g = 0.86 + rPine() * 0.22;
         pinePads.push({
           pos: pp.toArray(),
           scale: H * (0.24 + rPine() * 0.12),
           seed: rPine(),
-          col: Math.floor(rPine() * 2),
+          variant: Math.floor(rPine() * 2),
           rank,
           crown: crownSpec,
           tint: [g * 0.94, g, g * 0.96],
@@ -812,7 +476,7 @@ export function createFoliage() {
         pos: pp.toArray(),
         scale: H * (0.25 + rPine() * 0.12),
         seed: rPine(),
-        col: Math.floor(rPine() * 2),
+        variant: Math.floor(rPine() * 2),
         rank,
         crown: crownSpec,
         tint: [g * 0.94, g, g * 0.96],
@@ -820,16 +484,58 @@ export function createFoliage() {
     }
   });
 
+  // Leave the cover ridge alone. Small, irregular windbreaks on the two
+  // capes and the far rim frame the return walk without filling every meadow.
+  // Their branches share the existing trunk batch, and use the light fan mesh.
+  const groves = [
+    [-247, 96, 6], [-211, 139, 9], [-183, 92, 5], [-156, 164, 7],
+    [-104, 161, 5], [-46, 178, 7], [3, 167, 6], [56, 145, 6],
+    [115, 128, 8], [144, 94, 7],
+  ];
+  const farPads = [], farBases = [], rGrove = rng(1967);
+  for (const [cx, cz, count] of groves) {
+    let n = 0;
+    for (let i = 0; i < count * 4 && n < count; i++) {
+      const a = rGrove() * Math.PI * 2, radius = Math.sqrt(rGrove());
+      const x = cx + 19 * radius * Math.cos(a), z = cz + 11 * radius * Math.sin(a);
+      const y = terrainHeight(x,z);
+      if (y < 4 || terrainNormal(x,z).y < .77 || pathInfo(x,z).dist < 5) continue;
+      if (farBases.some((p) => Math.hypot(p.x - x, p.z - z) < 4.4)) continue;
+      n++;
+      const h = 4.2 + 5.4 * rGrove(), rank = .12 + .68 * rGrove();
+      const base = new THREE.Vector3(x, y - .28, z);
+      const tip = new THREE.Vector3(x - h * .16, y + h, z + .34);
+      const elbow = base.clone().lerp(tip,.49);
+      elbow.x += .48;
+      const stem = new THREE.CatmullRomCurve3([base, elbow, tip]);
+      pineWoodGeos.push(taperedTube(stem, 5, .042*h, .009*h, 5, rank));
+      farBases.push(base);
+      obstacles.add(x, z, base.y, tip.y, .052*h, rank);
+      const crown = [tip.x, tip.y - h * .22, tip.z, h * .45];
+      for (let b = 0; b < 5; b++) {
+        const az = a + b * 2.4, len = h * (.34 - .052 * b);
+        const origin = stem.getPointAt(.5 + b * .105);
+        const end = origin.clone().add(new THREE.Vector3(Math.sin(az)*len, len*.32, Math.cos(az)*len));
+        pineWoodGeos.push(taperedTube(new THREE.CatmullRomCurve3([origin,end]), 2, .013*h, .043, 4, rank));
+        farPads.push({ pos:end.toArray(), scale:h*(.39 + .16*rGrove()), seed:rGrove(), crown, rank, tint:[.89,.92,.95] });
+      }
+      farPads.push({ pos:tip.toArray(), scale:h*.46, seed:rGrove(), crown, rank, tint:[.98,1,.94] });
+    }
+  }
+  if (farPads.length) {
+    const forest = canopy(farPads, true, true);
+    forest.name = 'Cape groves';
+    group.add(forest);
+  }
+
   const pineBarkMat = new THREE.ShaderMaterial({
     uniforms: { ...U, uBarkMap: { value: barkTex }, uBarkTint: { value: new THREE.Color('#8e735c') }, uUsePineMask: { value: 1 }, uDarkenSilhouette: { value: 0.65 } },
     vertexShader: barkVert,
     fragmentShader: barkFrag,
   });
   const pineTrunksMesh = new THREE.Mesh(mergeGeos(pineWoodGeos), pineBarkMat);
-  pineTrunksMesh.frustumCulled = false;
   group.add(pineTrunksMesh);
-  // Horizontal niwaki cloud pads (aspectY = 0.68 gives authentic flat Japanese pine tiers!)
-  group.add(buildClusters(pineAtlas, 2, pinePads, { translucency: 0.28, usePineMask: true, darkenNight: 0.56, aspectY: 0.68 }));
+  group.add(canopy(pinePads, true, lowPower));
 
   // =========================================================================
   // 2. GRAND GARDEN TREE & INTERACTIVE WOODEN SWING
@@ -838,6 +544,7 @@ export function createFoliage() {
   const gY = terrainHeight(GARDEN_POS.x, GARDEN_POS.z);
   const tBase = new THREE.Vector3(GARDEN_POS.x, gY - 0.4, GARDEN_POS.z);
   const gardenWoodGeos = [];
+  obstacles.add(tBase.x + .2, tBase.z, tBase.y, gY + 8, .99);
   const mainTrunk = new THREE.CatmullRomCurve3([
     tBase,
     tBase.clone().add(new THREE.Vector3(0.42, 2.8, 0.16)),
@@ -869,8 +576,15 @@ export function createFoliage() {
     const s = mainTrunk.getPointAt(startT);
     const e = new THREE.Vector3(GARDEN_POS.x + dx, gY + dy, GARDEN_POS.z + dz);
     const mid = s.clone().lerp(e, 0.5).add(new THREE.Vector3(0, i === 0 ? 0.45 : 1.15, 0));
-    gardenWoodGeos.push(taperedTube(new THREE.CatmullRomCurve3([s, mid, e]), 10, i === 0 ? 0.30 : 0.25, 0.075, 8, 0, 3.0));
-    if (i > 0) crownCenters.push(e.clone().add(new THREE.Vector3(0, 0.9, 0)));
+    // The live bough goes through both hangers. Do not leave the ropes
+    // attached to an approximate Bézier midpoint several centimetres away.
+    const joints = [s, mid];
+    if (!i) {
+      for (const x of [-.42,.42]) joints.push(swingAnchor.clone().add(new THREE.Vector3(x * Math.cos(.25), .06, -x * Math.sin(.25))));
+    }
+    joints.push(e);
+    gardenWoodGeos.push(taperedTube(new THREE.CatmullRomCurve3(joints), i ? 10 : 18, i === 0 ? 0.30 : 0.25, 0.075, 8, 0, 3.0));
+    if (i > 0) crownCenters.push(e);
   });
   crownCenters.push(
     new THREE.Vector3(GARDEN_POS.x, gY + 12.4, GARDEN_POS.z),
@@ -883,21 +597,30 @@ export function createFoliage() {
     vertexShader: barkVert,
     fragmentShader: barkFrag,
   });
-  group.add(new THREE.Mesh(mergeGeos(gardenWoodGeos), oakBarkMat));
 
+  // The upper canopy continues above the main stem.
+  for (const c of crownCenters.slice(-3)) {
+    const base = mainTrunk.getPointAt(.86);
+    gardenWoodGeos.push(taperedTube(new THREE.CatmullRomCurve3([base, base.clone().lerp(c, .52), c]), 6, .156, .058, 6, 0, 2));
+  }
   const gardenLeaves = [];
   const gardenCrownSpec = [GARDEN_POS.x, gY + 10.2, GARDEN_POS.z, 7.2];
   for (const c of crownCenters) {
-    for (let k = 0; k < 145; k++) {
+    for (let k = 0; k < (lowPower ? 72 : 112); k++) {
       const v = new THREE.Vector3(rTree() - 0.5, rTree() - 0.5, rTree() - 0.5).normalize().multiplyScalar(Math.cbrt(rTree()) * 3.8);
       v.y *= 0.74;
       const p = c.clone().add(v);
       const g = 0.86 + rTree() * 0.28;
+      if (k % 7 === 0) {
+        const fork = c.clone().lerp(p, .58);
+        fork.y -= .28;
+        gardenWoodGeos.push(taperedTube(new THREE.CatmullRomCurve3([c, fork, p]), 3, .082, .026, 4, 0, .7));
+      }
       gardenLeaves.push({
         pos: p.toArray(),
         scale: 1.6 + rTree() * 1.35,
         seed: rTree(),
-        col: Math.floor(rTree() * 2),
+        variant: Math.floor(rTree() * 2),
         crown: gardenCrownSpec,
         tint: [g, g * 1.02, g * 0.94],
       });
@@ -921,15 +644,16 @@ export function createFoliage() {
   swingGroup.position.copy(swingAnchor);
   const swingLen = Math.max(3.6, swingAnchor.y - terrainHeight(swingAnchor.x, swingAnchor.z) - 0.95);
   for (const sx of [-0.42, 0.42]) {
-    const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, swingLen, 6), timberMat);
+    const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.027, 0.027, swingLen + .12, 6), timberMat);
     rope.position.set(sx, -swingLen / 2, 0);
-    const knot = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.018, 6, 10), darkTimberMat);
+    const knot = new THREE.Mesh(new THREE.TorusGeometry(0.057, 0.023, 6, 10), darkTimberMat);
     knot.position.set(sx, -0.05, 0);
     swingGroup.add(rope, knot);
   }
   const seat = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.075, 0.36), darkTimberMat);
   seat.position.set(0, -swingLen, 0);
   swingGroup.add(seat);
+  swingGroup.rotation.order = "YXZ";
   swingGroup.rotation.y = 0.25;
   group.add(swingGroup);
 
@@ -963,6 +687,7 @@ export function createFoliage() {
     for (const sx of [-1.08, 1.08]) {
       const bedY = terrainHeight(PIER_POS.x + sx, z) - 0.6;
       const postH = (PIER_Y + 0.68) - bedY;
+      obstacles.add(PIER_POS.x + sx, z, bedY, PIER_Y + .68, .13);
       const p = new THREE.CylinderGeometry(0.12, 0.14, postH, 8);
       p.translate(PIER_POS.x + sx, bedY + postH / 2, z);
       pierGeos.push(p);
@@ -974,15 +699,16 @@ export function createFoliage() {
     pierGeos.push(brace);
   }
   // Entry ramp connecting beach sand smoothly up onto the pier deck
-  const beachJoinY = terrainHeight(PIER_POS.x, PIER_Z1 + 3.2);
   const rampLen = 3.5;
+  const beachJoinY = terrainHeight(PIER_POS.x, PIER_Z1 + rampLen);
   const rampAngle = Math.atan2(PIER_Y - beachJoinY, rampLen);
-  const ramp = new THREE.BoxGeometry(PIER_W - 0.1, 0.09, rampLen);
+  const ramp = new THREE.BoxGeometry(PIER_W - 0.1, 0.09, Math.hypot(rampLen, PIER_Y - beachJoinY));
   ramp.rotateX(rampAngle);
-  ramp.translate(PIER_POS.x, (PIER_Y + beachJoinY) / 2, PIER_Z1 + rampLen / 2 - 0.15);
+  ramp.translate(PIER_POS.x, (PIER_Y + beachJoinY) / 2, PIER_Z1 + rampLen / 2);
   pierGeos.push(ramp);
 
   // Hanging lantern post at the seaward tip of the pier
+  obstacles.add(PIER_POS.x - 1.05, PIER_Z0 + .45, PIER_Y, PIER_Y + 2.3, .08);
   const tipPost = new THREE.CylinderGeometry(0.065, 0.08, 2.3, 7);
   tipPost.translate(PIER_POS.x - 1.05, PIER_Y + 1.15, PIER_Z0 + 0.45);
   pierGeos.push(tipPost);
@@ -1004,7 +730,8 @@ export function createFoliage() {
   const boatGeos = [];
   // Sculpted wooden hull (curved gunwales, flat bottom, tapered bow & stern)
   const hullSegU = 18, hullSegV = 8;
-  const hVerts = [], hNrms = [], hUvs = [], hIdx = [];
+  const hVerts = [], hUvs = [], hIdx = [];
+  const gunwales = [[], []];
   for (let i = 0; i <= hullSegU; i++) {
     const u0 = i / hullSegU; // 0 = stern, 1 = pointed bow
     const z = (0.5 - u0) * 4.4;
@@ -1015,7 +742,7 @@ export function createFoliage() {
       const x = Math.sign(v0) * Math.pow(Math.abs(v0), 0.75) * beam;
       const y = Math.pow(Math.abs(v0), 1.7) * 0.58 + sheer - 0.14;
       hVerts.push(x, y, z);
-      hNrms.push(v0 * 0.7, 0.5, (0.5 - u0) * 0.3);
+      if (j === 0 || j === hullSegV) gunwales[j === 0 ? 0 : 1].push(new THREE.Vector3(x, y, z));
       hUvs.push(u0 * 2, (v0 + 1) * 0.5);
     }
   }
@@ -1028,7 +755,6 @@ export function createFoliage() {
   }
   const hullGeo = new THREE.BufferGeometry();
   hullGeo.setAttribute('position', new THREE.Float32BufferAttribute(hVerts, 3));
-  hullGeo.setAttribute('normal', new THREE.Float32BufferAttribute(hNrms, 3));
   hullGeo.setAttribute('uv', new THREE.Float32BufferAttribute(hUvs, 2));
   hullGeo.setIndex(hIdx);
   hullGeo.computeVertexNormals();
@@ -1039,10 +765,27 @@ export function createFoliage() {
     side: THREE.DoubleSide,
   }));
   boatGroup.add(hullMesh);
+  const rails = gunwales.map((points) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 23, .049, 6));
+  boatGroup.add(new THREE.Mesh(mergeGeos(rails), timberMat));
+
+  // The hawser follows the port gunwale, not the sea surface. Reuse the
+  // original tube and update only its 65 vertices, not a new mesh per frame.
+  const mooring = new THREE.Vector3(PIER_POS.x + .98, PIER_Y + .16, PIER_Z0 + 2.6);
+  const cleat = gunwales[0][7];
+  const start = cleat.clone().add(boatGroup.position);
+  const sag = mooring.clone().lerp(start, .5);
+  sag.y -= .43;
+  const line = new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(mooring,sag,start), 12, .021, 4);
+  const { position: ropePos, uv: ropeUV } = line.attributes;
+  const origin = ropePos.clone();
+  const offset = new THREE.Vector3();
+  const hawser = new THREE.Mesh(line,timberMat);
+  hawser.frustumCulled = false;
+  group.add(hawser);
 
   // Thwart benches & resting oars inside the skiff + warm bow lantern
-  for (const bz of [-0.9, 0.55]) {
-    const th = new THREE.BoxGeometry(1.38, 0.05, 0.28);
+  for (const [bz, width] of [[-.64,.99],[.55,1.58]]) {
+    const th = new THREE.BoxGeometry(width, 0.05, 0.25);
     th.translate(0, 0.30, bz);
     boatGeos.push(th);
   }
@@ -1050,8 +793,10 @@ export function createFoliage() {
     const oar = new THREE.CylinderGeometry(0.022, 0.028, 2.8, 6);
     oar.rotateX(Math.PI / 2 + 0.05);
     oar.rotateZ(side * 0.08);
-    oar.translate(side * 0.48, 0.38, 0.1);
-    boatGeos.push(oar);
+    oar.translate(side * 0.294, 0.38, 0.1);
+    const blade = new THREE.BoxGeometry(.12, .045, .53).rotateX(.05);
+    blade.translate(side * .294, .31, 1.49);
+    boatGeos.push(oar, blade);
   }
   const bowPost = new THREE.CylinderGeometry(0.025, 0.03, 0.65, 6);
   bowPost.translate(0, 0.58, -1.85);
@@ -1068,6 +813,10 @@ export function createFoliage() {
   benchGroup.position.set(BENCH_POS.x, BENCH_POS.y, BENCH_POS.z);
   benchGroup.rotation.y = BENCH_POS.rotY;
   const bGeos = [];
+  for (const sx of [-.66, -.33, 0, .33, .66]) {
+    obstacles.add(BENCH_POS.x + sx * Math.cos(BENCH_POS.rotY), BENCH_POS.z - sx * Math.sin(BENCH_POS.rotY),
+      BENCH_POS.y - .4, BENCH_POS.y + .89, .26);
+  }
   for (const sx of [-0.72, 0.72]) {
     const leg1 = new THREE.BoxGeometry(0.08, 0.46, 0.08); leg1.translate(sx, 0.22, -0.18);
     const leg2 = new THREE.BoxGeometry(0.08, 0.88, 0.08); leg2.rotateX(0.12); leg2.translate(sx, 0.42, 0.20);
@@ -1091,7 +840,6 @@ export function createFoliage() {
   const rPath = rng(3030);
   const bushLeaves = [];
   const poleWoodGeos = [];
-  const wireVerts = [];
   const poleTops = [];
   const fenceTops = [];
 
@@ -1111,20 +859,23 @@ export function createFoliage() {
         if (Math.hypot(bx - GARDEN_POS.x, bz - GARDEN_POS.z) < 12) continue;
         if (Math.hypot(bx - HOUSE_POS.x, bz - HOUSE_POS.z) < 12) continue;
         const by = terrainHeight(bx, bz);
-        if (by < 2.2) continue;
-        const rad = 1.25 + rPath() * 1.45;
-        const center = new THREE.Vector3(bx, by + rad * 0.55, bz);
+        if (by < 2.2 || pathInfo(bx,bz).dist < 3.7) continue;
+        const rad = .78 + rPath() * .86;
+        const base = new THREE.Vector3(bx, by - .24, bz);
+        const center = new THREE.Vector3(bx, by + rad * 0.49, bz);
+        gardenWoodGeos.push(taperedTube(new THREE.CatmullRomCurve3([base, center]), 2, .09, .055, 5, 0, .52));
         const shrubCrown = [center.x, center.y, center.z, rad * 1.15];
         const tufts = 7 + Math.floor(rPath() * 5);
         for (let k = 0; k < tufts; k++) {
           const v = new THREE.Vector3(rPath() - 0.5, (rPath() - 0.25) * 0.7, rPath() - 0.5).normalize().multiplyScalar(Math.cbrt(rPath()) * rad);
           const p = center.clone().add(v);
           const g = 0.78 + rPath() * 0.34;
+          gardenWoodGeos.push(taperedTube(new THREE.CatmullRomCurve3([base, center.clone().lerp(p,.5), p]), 3, .042, .012, 4, 0, .42));
           bushLeaves.push({
             pos: p.toArray(),
-            scale: 1.45 + rPath() * 0.95,
+            scale: 1.18 + rPath() * 0.67,
             seed: rPath(),
-            col: 2,
+            variant: 2,
             crown: shrubCrown,
             tint: [g * 0.92, g, g * 0.9],
           });
@@ -1137,6 +888,7 @@ export function createFoliage() {
       const fx = px - rx * 2.15;
       const fz = pz - rz * 2.15;
       const fy = terrainHeight(fx, fz);
+      obstacles.add(fx, fz, fy - .2, fy + .92, .08);
       const postCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(fx, fy - 0.2, fz),
         new THREE.Vector3(fx, fy + 0.92, fz),
@@ -1151,6 +903,7 @@ export function createFoliage() {
       const dz = pz + rz * 3.4;
       const dy = terrainHeight(dx, dz);
       if (dy > 2.2) {
+        obstacles.add(dx, dz, dy - .3, dy + 8.8, .152);
         const lean = (rPath() - 0.5) * 0.22;
         const pCurve = new THREE.CatmullRomCurve3([
           new THREE.Vector3(dx, dy - 0.3, dz),
@@ -1169,7 +922,9 @@ export function createFoliage() {
     }
   }
 
-  group.add(buildClusters(leafAtlas, 3, [...gardenLeaves, ...bushLeaves], { translucency: 0.72, usePineMask: false, darkenNight: 0.14 }));
+  group.add(new THREE.Mesh(mergeGeos(gardenWoodGeos), oakBarkMat));
+  group.add(canopy(gardenLeaves, false, lowPower));
+  group.add(canopy(bushLeaves, false, lowPower));
 
   if (poleWoodGeos.length) {
     const poleMat = new THREE.ShaderMaterial({
@@ -1179,36 +934,6 @@ export function createFoliage() {
     });
     group.add(new THREE.Mesh(mergeGeos(poleWoodGeos), poleMat));
 
-    // Telegraph overhead wires + sagging coastal fence ropes
-    for (let i = 0; i < poleTops.length - 1; i++) {
-      const A = poleTops[i], B = poleTops[i + 1];
-      for (const off of [-0.92, 0, 0.92]) {
-        const pA = A.top.clone().add(new THREE.Vector3(A.rx * off, 0.06, A.rz * off));
-        const pB = B.top.clone().add(new THREE.Vector3(B.rx * off, 0.06, B.rz * off));
-        for (let k = 0; k < 14; k++) {
-          const t0 = k / 14, t1 = (k + 1) / 14;
-          const v0 = pA.clone().lerp(pB, t0); v0.y -= Math.sin(t0 * Math.PI) * 1.15;
-          const v1 = pA.clone().lerp(pB, t1); v1.y -= Math.sin(t1 * Math.PI) * 1.15;
-          wireVerts.push(v0.x, v0.y, v0.z, v1.x, v1.y, v1.z);
-        }
-      }
-    }
-    for (let i = 0; i < fenceTops.length - 1; i++) {
-      const pA = fenceTops[i], pB = fenceTops[i + 1];
-      for (let k = 0; k < 8; k++) {
-        const t0 = k / 8, t1 = (k + 1) / 8;
-        const v0 = pA.clone().lerp(pB, t0); v0.y -= Math.sin(t0 * Math.PI) * 0.16;
-        const v1 = pA.clone().lerp(pB, t1); v1.y -= Math.sin(t1 * Math.PI) * 0.16;
-        wireVerts.push(v0.x, v0.y, v0.z, v1.x, v1.y, v1.z);
-      }
-    }
-    const wg = new THREE.BufferGeometry();
-    wg.setAttribute('position', new THREE.Float32BufferAttribute(wireVerts, 3));
-    group.add(new THREE.LineSegments(wg, new THREE.ShaderMaterial({
-      uniforms: { ...U },
-      vertexShader: 'varying vec3 vWorld; void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vWorld = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }',
-      fragmentShader: `${COMMON_UNIFORMS}${NOISE}${SKY}${FOG} varying vec3 vWorld; void main(){ gl_FragColor = vec4(applyFog(vec3(0.11, 0.10, 0.09), vWorld), 1.0); }`,
-    })));
   }
 
   // Carved Japanese Stone Lanterns (Tōrō) at LANTERN_POSITIONS
@@ -1217,11 +942,22 @@ export function createFoliage() {
     vertexShader: stdVert,
     fragmentShader: rockFrag,
   });
+  coastalCraft(group, {
+    wood: timberMat, dark: darkTimberMat, stone: stoneMat, paper: coreMat,
+    merge: mergeGeos, obstacles, pierY: PIER_Y, pierStart: PIER_Z0, poleTops, fenceTops,
+  });
   const lanternStoneGeos = [];
   const lanternCoreGeos = [];
   for (const [lx, ly, lz] of LANTERN_POSITIONS) {
-    const baseFoot = new THREE.CylinderGeometry(0.28, 0.34, 0.18, 6);
-    baseFoot.translate(lx, ly, lz);
+    obstacles.add(lx, lz, ly - .35, ly + 1.81, .28);
+    for (let i = 0; i < 6; i++) {
+      const a = i * Math.PI / 3;
+      const frame = new THREE.CylinderGeometry(.022, .022, .32, 5);
+      frame.translate(lx + Math.sin(a) * .164, ly + 1.3, lz + Math.cos(a) * .164);
+      lanternStoneGeos.push(frame);
+    }
+    const baseFoot = new THREE.CylinderGeometry(0.28, 0.36, 0.54, 6);
+    baseFoot.translate(lx, ly - .18, lz);
     const shaft = new THREE.CylinderGeometry(0.11, 0.15, 0.95, 8);
     shaft.translate(lx, ly + 0.56, lz);
     const chudai = new THREE.CylinderGeometry(0.28, 0.18, 0.14, 6);
@@ -1260,6 +996,7 @@ export function createFoliage() {
   rockSpecs.forEach(([x, z, rx, ry, rz], i) => {
     const g = makeRockGeometry(700 + i * 19, rx, ry, rz);
     const y = terrainHeight(x, z) + ry * 0.22;
+    obstacles.add(x, z, y - ry, y + ry * .8, (rx + rz) * .445);
     g.rotateY(rRock() * Math.PI * 2);
     g.translate(x, y, z);
     rockGeos.push(g);
@@ -1269,10 +1006,10 @@ export function createFoliage() {
   group.add(rocksMesh);
 
   // =========================================================================
-  // 6. LUSH CROSSED BOTANICAL GRASS TUFTS (19,000 TUFTS = 38,000 CURVED BLADES)
+  // 6. FOLDED SEDGE BLADES
   // =========================================================================
   const rGrass = rng(5050);
-  const NB = 19000;
+  const NB = lowPower ? 7800 : 16400;
   const tuftGeo = buildGrassTuftGeometry();
   const bg = new THREE.InstancedBufferGeometry();
   bg.index = tuftGeo.index;
@@ -1298,6 +1035,10 @@ export function createFoliage() {
       const d = 1.95 + rGrass() * 11.0;
       x = px + Math.cos(a) * d;
       z = pz + Math.sin(a) * d;
+    } else if (placed > NB * .89 && farBases.length) {
+      const p = farBases[Math.floor(rGrass() * farBases.length)];
+      x = p.x + (rGrass() - .5) * 17;
+      z = p.z + (rGrass() - .5) * 15;
     } else {
       x = -165 + rGrass() * 250;
       z = 8 + rGrass() * 150;
@@ -1305,7 +1046,7 @@ export function createFoliage() {
     const y = terrainHeight(x, z);
     if (y < 2.1) continue;
     const pi = pathInfo(x, z);
-    if (pi.dist < 1.8) continue;
+    if (pi.dist < 1.8 || Math.hypot(x - swingAnchor.x, z - swingAnchor.z) < 2.55) continue;
     if (Math.hypot(x - HOUSE_POS.x, z - HOUSE_POS.z) < 7.6) continue;
     if (x < BEACH_X_MAX && z - shoreZ(x) < 17) continue;
     const n = terrainNormal(x, z);
@@ -1333,13 +1074,6 @@ export function createFoliage() {
   // 7. 3D WILDFLOWERS & SILVERY-GOLD SUSUKI PAMPAS PLUMES
   // =========================================================================
   const rFl = rng(6060);
-  const f1 = new THREE.PlaneGeometry(0.58, 0.88);
-  f1.translate(0, 0.44, 0);
-  const f2 = new THREE.PlaneGeometry(0.58, 0.88);
-  f2.rotateY(Math.PI / 2);
-  f2.translate(0, 0.44, 0);
-  const crossFlowerGeo = mergeGeos([f1, f2]);
-
   const flowerList = [];
   // Wildflower drifts in the Garden
   for (let patch = 0; patch < 62; patch++) {
@@ -1352,7 +1086,7 @@ export function createFoliage() {
     for (let k = 0; k < count; k++) {
       const ka = rFl() * Math.PI * 2, kd = Math.sqrt(rFl()) * (2.5 + rFl() * 5.0);
       const fx = cx + Math.cos(ka) * kd, fz = cz + Math.sin(ka) * kd;
-      if (pathInfo(fx, fz).dist < 2.1) continue;
+      if (pathInfo(fx, fz).dist < 2.1 || Math.hypot(fx - swingAnchor.x, fz - swingAnchor.z) < 2.55) continue;
       const fy = terrainHeight(fx, fz);
       if (fy < 3.5) continue;
       flowerList.push([fx, fy - 0.04, fz, 0.65 + rFl() * 0.55, rFl(), rFl() < 0.82 ? kind : Math.floor(rFl() * 4), rFl() * Math.PI]);
@@ -1373,73 +1107,15 @@ export function createFoliage() {
     }
     const sy = terrainHeight(sx, sz);
     if (sy < 2.5 || pathInfo(sx, sz).dist < 2.2 || Math.hypot(sx - HOUSE_POS.x, sz - HOUSE_POS.z) < 8.5) continue;
-    if (terrainNormal(sx, sz).y < 0.75) continue;
-    flowerList.push([sx, sy - 0.05, sz, 1.05 + rFl() * 0.65, rFl(), 4, rFl() * Math.PI]);
+    if (terrainNormal(sx, sz).y < 0.75 || Math.hypot(sx - swingAnchor.x, sz - swingAnchor.z) < 2.55) continue;
+    flowerList.push([sx, sy - 0.05, sz, .81 + rFl() * .47, rFl(), 4, rFl() * Math.PI]);
   }
 
-  const flGeo = new THREE.InstancedBufferGeometry();
-  flGeo.index = crossFlowerGeo.index;
-  flGeo.setAttribute('position', crossFlowerGeo.attributes.position);
-  flGeo.setAttribute('uv', crossFlowerGeo.attributes.uv);
-  const flPos = new Float32Array(flowerList.length * 3);
-  const flData = new Float32Array(flowerList.length * 4);
-  flowerList.forEach((f, i) => {
-    flPos.set([f[0], f[1], f[2]], i * 3);
-    flData.set([f[3], f[4], f[5], f[6]], i * 4);
-  });
-  flGeo.setAttribute('aPos', new THREE.InstancedBufferAttribute(flPos, 3));
-  flGeo.setAttribute('aData', new THREE.InstancedBufferAttribute(flData, 4));
-  flGeo.instanceCount = flowerList.length;
-  const flowersMesh = new THREE.Mesh(flGeo, new THREE.ShaderMaterial({
-    uniforms: { ...U, uMap: { value: flowerAtlas }, uCols: { value: 5 } },
-    vertexShader: flowerVert,
-    fragmentShader: flowerFrag,
-    side: THREE.DoubleSide,
-  }));
-  flowersMesh.frustumCulled = false;
-  group.add(flowersMesh);
+  const flowers = meadow(flowerList, lowPower);
+  group.add(flowers);
 
-  // =========================================================================
-  // 8. LONE SILHOUETTE FIGURE ON THE CREST (FOR GUNJŌ CINEMA MODE)
-  // =========================================================================
-  const figCv = document.createElement('canvas');
-  figCv.width = 128; figCv.height = 128;
-  const fctx = figCv.getContext('2d');
-  fctx.fillStyle = '#fff';
-  fctx.translate(64, 128);
-  fctx.beginPath(); fctx.arc(0, -110, 8.5, 0, Math.PI * 2); fctx.fill();
-  fctx.beginPath();
-  fctx.moveTo(-13, -98); fctx.lineTo(13, -98); fctx.lineTo(19, -48); fctx.lineTo(-17, -46);
-  fctx.closePath(); fctx.fill();
-  fctx.fillRect(-10, -50, 7.5, 50);
-  fctx.fillRect(3.5, -50, 7.5, 50);
-  const figTex = new THREE.CanvasTexture(figCv);
-  const figGeo = withRank(new THREE.PlaneGeometry(1.85, 1.85), 0);
-  figGeo.translate(0, 0.925, 0);
-  const figMesh = new THREE.Mesh(figGeo, new THREE.ShaderMaterial({
-    uniforms: { ...U, uMap: { value: figTex }, uFigVis: { value: 0 } },
-    vertexShader: `
-      varying vec2 vUv; varying vec3 vWorld;
-      void main(){
-        vec3 c = (modelMatrix * vec4(0., 0., 0., 1.)).xyz;
-        vec3 right = normalize(cross(vec3(0., 1., 0.), cameraPosition - c));
-        vec3 wp = c + right * position.x + vec3(0., 1., 0.) * position.y;
-        vWorld = wp; vUv = uv;
-        gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
-      }`,
-    fragmentShader: `
-      ${COMMON_UNIFORMS}${NOISE}${SKY}${FOG}
-      uniform sampler2D uMap; uniform float uFigVis;
-      varying vec2 vUv; varying vec3 vWorld;
-      void main(){
-        if (uFigVis < 0.02) discard;
-        if (texture2D(uMap, vUv).a < 0.45) discard;
-        vec3 col = applyFog(uLand * 0.65, vWorld);
-        gl_FragColor = vec4(col, uFigVis);
-      }`,
-    transparent: true,
-    side: THREE.DoubleSide,
-  }));
+  // A lone, fully modelled silhouette for Gunjō.
+  const figMesh = memoryFigure(mergeGeos);
   figMesh.position.set(...FIGURE_POS);
   group.add(figMesh);
 
@@ -1459,11 +1135,18 @@ export function createFoliage() {
     swingPos: swingSeatWorld,
     benchPos: benchSeatWorld,
     getPierFloorHeight,
+    resolveCollision: obstacles.resolveCollision,
     pushSwing(impulse = 0.75) {
       swingState.vel += impulse;
       swingState.vel = clamp(swingState.vel, -1.6, 1.6);
     },
     update(dt, mood, elapsed, cameraPos, isExplore) {
+      if (cameraPos) {
+        for (const patch of flowers.children) {
+          patch.visible = patch.boundingSphere.distanceToPoint(cameraPos) < (lowPower ? 68 : 104);
+        }
+      }
+
       // Pendulum swing physics
       const windPush = (0.06 + mood.wind * 0.14) * Math.sin(elapsed * 0.95);
       const accel = -2.2 * swingState.angle - 0.36 * swingState.vel + windPush;
@@ -1472,14 +1155,23 @@ export function createFoliage() {
       swingGroup.rotation.x = swingState.angle;
       swingGroup.rotation.z = 0.025 * Math.sin(elapsed * 0.65) * (0.5 + mood.wind);
 
+      swingSeatWorld.copy(seat.position).applyQuaternion(swingGroup.quaternion).add(swingAnchor);
+
       // Buoyant rowboat pitching & rolling with real ocean Gerstner waves!
       const wyC = waveHeightAt(boatBaseX, boatBaseZ);
       const wyF = waveHeightAt(boatBaseX, boatBaseZ - 1.8);
       const wyR = waveHeightAt(boatBaseX + 0.8, boatBaseZ);
       boatGroup.position.y = Math.max(-0.5, wyC) + 0.06;
       boatGroup.rotation.x = Math.atan2(wyF - wyC, 1.8) * 0.55;
-      boatGroup.rotation.z = Math.atan2(wyC - wyR, 0.8) * 0.5 + Math.sin(elapsed * 1.1) * 0.03;
+      boatGroup.rotation.z = Math.atan2(wyR - wyC, 0.8) * 0.5 + Math.sin(elapsed * 1.1) * 0.03;
       boatGroup.rotation.y = 0.18 + Math.sin(elapsed * 0.42) * 0.06;
+
+      offset.copy(cleat).applyQuaternion(boatGroup.quaternion).add(boatGroup.position).sub(start);
+      for (let i = 0; i < ropePos.count; i++) {
+        const k = ropeUV.getX(i);
+        ropePos.setXYZ(i, origin.getX(i) + k * offset.x, origin.getY(i) + k * offset.y, origin.getZ(i) + k * offset.z);
+      }
+      ropePos.needsUpdate = true;
 
       // Gunjo silhouette visibility
       const figDist = cameraPos ? Math.hypot(cameraPos.x - FIGURE_POS[0], cameraPos.z - FIGURE_POS[2]) : 50;

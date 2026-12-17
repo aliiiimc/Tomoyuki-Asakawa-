@@ -1,355 +1,291 @@
 import * as THREE from 'three';
 import { terrainHeight, surfaceType, clamp, LANDMARKS } from '../world/terrain.js';
 import { waveHeightAt } from '../scene/ocean.js';
+import { bindExploreInput } from './input.js';
 
-// First-person contemplative exploration controller:
-// - Native AZERTY (ZQSD) & QWERTY (WASD) via KeyboardEvent.code + Arrow keys
-// - Pointer-lock mouse look + drag-to-look fallback (works smoothly on laptops/trackpads)
-// - Ground walking, hill climbing, house veranda/floor & doorway collision
-// - Seamless ocean entry, buoyant swimming & deep underwater diving (Space up / C down)
-// - Contextual interactions [E]: push the garden swing, rest in the room chair by the window
+const EYE = 1.68, RADIUS = 0.32, SWIM_CLEARANCE = 0.64;
+const WALK = 5.4, RUN = 9.8, SWIM = 6.2;
+const BOUNDS = { west: -320, east: 210, north: -460, south: 240 };
+const damping = (speed, dt) => 1 - Math.exp(-dt * speed);
 
-const EYE_HEIGHT = 1.68;
-const WALK_SPEED = 5.4;
-const RUN_SPEED = 9.8;
-const SWIM_SPEED = 6.2;
-const GRAVITY = 20.0;
-const JUMP_VEL = 6.8;
-
-export function createPlayerController({ canvas, camera, house, foliage, onStep, onInteract, onRipple, onPrompt }) {
-  let enabled = false;
-  let pointerLocked = false;
-  let dragging = false;
-  let lastPointer = { x: 0, y: 0 };
-
+export function createPlayerController({ canvas, camera, house, foliage, onStep, onInteract, onRipple, onPrompt, onReset }) {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const pos = new THREE.Vector3(...LANDMARKS[0].pos);
+  const standing = new THREE.Vector3();
   const vel = new THREE.Vector3();
-  let yaw = LANDMARKS[0].yaw;
-  let pitch = LANDMARKS[0].pitch;
-  let grounded = true;
-  let swimming = false;
-  let sitting = false;
-  let bobPhase = 0;
-  let stepAccum = 0;
-  let currentPrompt = null;
-
-  const keys = new Set();
-  const fwd = new THREE.Vector3();
-  const right = new THREE.Vector3();
-  const moveDir = new THREE.Vector3();
+  const direction = new THREE.Vector3();
+  const previous = new THREE.Vector3();
   const euler = new THREE.Euler(0, 0, 0, 'YXZ');
+  let enabled = false, paused = false, visited = false;
+  let grounded = true, swimming = false, floating = false, sitting = false;
+  let yaw = LANDMARKS[0].yaw, pitch = LANDMARKS[0].pitch;
+  let steps = 0, gait = 0, prompt = null;
 
-  // ---- Input listeners
-  function onKeyDown(e) {
-    if (!enabled) return;
-    if (e.target && e.target.closest && e.target.closest('textarea, input')) return;
-    const code = e.code;
-    keys.add(code);
-    if (code === 'Space' && !e.repeat) {
-      e.preventDefault();
-      if (sitting) {
-        sitting = false;
-      } else if (grounded && !swimming) {
-        vel.y = JUMP_VEL;
+  const input = bindExploreInput(canvas, {
+    active: () => enabled && !paused,
+    look(dx, dy) {
+      yaw -= dx;
+      pitch = clamp(pitch - dy, -1.42, 1.42);
+    },
+    jump() {
+      if (sitting) return stand();
+      if (grounded && !swimming) {
+        vel.y = 6.8;
         grounded = false;
       }
-    }
-    if (code === 'KeyE' && !e.repeat) {
-      tryInteract();
-    }
-    if (code === 'KeyR' && !e.repeat) {
-      castForwardRipple();
-    }
-  }
-  function onKeyUp(e) {
-    keys.delete(e.code);
-  }
-  function onBlur() {
-    keys.clear();
-    dragging = false;
-  }
+    },
+    interact, ripple,
+    reset() {
+      teleportTo(LANDMARKS[0]);
+      onReset?.();
+    },
+  });
 
-  function onPointerLockChange() {
-    pointerLocked = document.pointerLockElement === canvas;
-    document.body.classList.toggle('pointer-locked', pointerLocked);
-  }
-
-  function onMouseMove(e) {
-    if (!enabled) return;
-    if (pointerLocked) {
-      yaw -= e.movementX * 0.0022;
-      pitch = clamp(pitch - e.movementY * 0.0022, -1.42, 1.42);
-    } else if (dragging) {
-      const dx = e.clientX - lastPointer.x;
-      const dy = e.clientY - lastPointer.y;
-      lastPointer.x = e.clientX;
-      lastPointer.y = e.clientY;
-      yaw -= dx * 0.0042;
-      pitch = clamp(pitch - dy * 0.0042, -1.42, 1.42);
-    }
-  }
-
-  let downTime = 0;
-  let downPos = { x: 0, y: 0 };
-  function onPointerDown(e) {
-    if (!enabled) return;
-    if (e.button !== 0) return;
-    downTime = performance.now();
-    downPos = { x: e.clientX, y: e.clientY };
-    if (!pointerLocked) {
-      dragging = true;
-      lastPointer.x = e.clientX;
-      lastPointer.y = e.clientY;
-    }
-  }
-  function onPointerUp(e) {
-    if (!enabled) return;
-    const moved = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
-    const shortClick = performance.now() - downTime < 260 && moved < 7;
-    dragging = false;
-    if (shortClick) {
-      // Short click either engages pointer lock for free 360 look OR casts a harp ripple if already locked
-      if (!pointerLocked && !document.body.classList.contains('panel-open')) {
-        canvas.requestPointerLock?.();
-      } else if (pointerLocked) {
-        castForwardRipple();
-      }
-    }
-  }
-
-  addEventListener('keydown', onKeyDown);
-  addEventListener('keyup', onKeyUp);
-  addEventListener('blur', onBlur);
-  document.addEventListener('pointerlockchange', onPointerLockChange);
-  addEventListener('mousemove', onMouseMove);
-  canvas.addEventListener('pointerdown', onPointerDown);
-  addEventListener('pointerup', onPointerUp);
-
-  // ---- Interactions
   function nearestInteraction() {
-    if (sitting) return { type: 'stand', label: 'Move or press E · Stand up' };
-    if (pos.distanceTo(foliage.swingPos) < 4.5) {
-      return { type: 'swing', label: 'Press E · Push the swing' };
-    }
-    if (pos.distanceTo(house.chairWorld) < 3.0) {
-      return { type: 'chair', label: 'Press E · Rest by the window' };
-    }
-    if (foliage.benchPos && pos.distanceTo(foliage.benchPos) < 3.2) {
-      return { type: 'bench', label: 'Press E · Sit overlooking the sea' };
-    }
+    if (sitting) return 'stand';
+    if (swimming || !grounded) return null;
+    if (pos.distanceTo(foliage.swingPos) < 4.5) return 'swing';
+    if (house.isInside(pos) && pos.distanceTo(house.chairWorld) < 3.1) return 'chair';
+    if (foliage.benchPos && pos.distanceTo(foliage.benchPos) < 3.2) return 'bench';
     return null;
   }
-
-  function tryInteract() {
-    const it = nearestInteraction();
-    if (!it) return;
-    if (it.type === 'stand') {
-      sitting = false;
-      onInteract && onInteract('stand');
-    } else if (it.type === 'swing') {
+  function stand() {
+    sitting = false;
+    pos.copy(standing); // Don't stand inside the furniture collider.
+    onInteract?.('stand');
+  }
+  function interact() {
+    const kind = nearestInteraction();
+    if (!kind) return;
+    if (kind === 'stand') return stand();
+    if (kind === 'swing') {
       foliage.pushSwing(0.95);
-      onInteract && onInteract('swing');
-    } else if (it.type === 'chair') {
+    } else {
       sitting = true;
+      standing.copy(pos);
       vel.set(0, 0, 0);
-      pos.copy(house.chairWorld).add(new THREE.Vector3(0, 0.25, 0));
-      const toWin = house.windowLookWorld.clone().sub(pos).normalize();
-      yaw = Math.atan2(-toWin.x, -toWin.z);
-      pitch = Math.asin(clamp(toWin.y, -0.8, 0.8));
-      onInteract && onInteract('chair');
-    } else if (it.type === 'bench') {
-      sitting = true;
-      vel.set(0, 0, 0);
-      pos.copy(foliage.benchPos).add(new THREE.Vector3(0, 0.22, 0));
-      yaw = 0.22;
-      pitch = -0.06;
-      onInteract && onInteract('bench');
-    }
-  }
-
-  function castForwardRipple() {
-    if (!onRipple) return;
-    camera.getWorldDirection(fwd);
-    if (pos.y > 0.2 && fwd.y < -0.02) {
-      const t = -pos.y / fwd.y;
-      if (t > 1 && t < 800) {
-        onRipple(pos.x + fwd.x * t, pos.z + fwd.z * t);
-        return;
+      if (kind === 'chair') {
+        pos.copy(house.chairWorld);
+        pos.y += 0.25;
+        direction.subVectors(house.windowLookWorld, pos).normalize();
+        yaw = Math.atan2(-direction.x, -direction.z);
+        pitch = Math.asin(clamp(direction.y, -0.8, 0.8));
+      } else {
+        pos.copy(foliage.benchPos);
+        pos.y += 0.22;
+        yaw = 0.22;
+        pitch = -0.06;
       }
     }
-    onRipple(pos.x + fwd.x * 28, pos.z + fwd.z * 28);
+    onInteract?.(kind);
+  }
+  function ripple() {
+    camera.getWorldDirection(direction);
+    const hit = (waveHeightAt(pos.x, pos.z) - pos.y) / direction.y;
+    const dist = hit > 1 && hit < 800 ? hit : 28;
+    onRipple?.(pos.x + direction.x * dist, pos.z + direction.z * dist);
   }
 
+  // A swimmer can pass *under* the pier. Keep the underside a ceiling,
+  // not a floor that teleports the swimmer onto the boards.
   function groundAt(x, z) {
-    const tH = terrainHeight(x, z);
-    const fH = house.getFloorHeight(x, z);
-    if (fH !== null) return { y: Math.max(tH, fH), isWood: fH >= tH - 0.1 };
-    const pH = foliage.getPierFloorHeight ? foliage.getPierFloorHeight(x, z) : null;
-    if (pH !== null) return { y: Math.max(tH, pH), isWood: pH >= tH - 0.05 };
-    return { y: tH, isWood: false };
+    const land = terrainHeight(x, z);
+    const floor = house.getFloorHeight(x, z);
+    const deck = foliage.getPierFloorHeight?.(x, z);
+    if (floor != null && floor >= land) return { y: floor, wood: true, ceiling: floor + 2.05 };
+    if (deck != null && deck >= land) {
+      const underside = deck - 0.55;
+      if (swimming && pos.y <= underside && land + SWIM_CLEARANCE <= underside) {
+        return { y: land, ceiling: underside };
+      }
+      return { y: deck, wood: true };
+    }
+    return { y: land };
   }
 
-  function setEnabled(on, fromCamera = null) {
-    if (enabled === on) return;
+  function resolveSolids() {
+    house.resolveCollision(pos, RADIUS);
+    foliage.resolveCollision?.(pos, RADIUS);
+  }
+  function pause(on) {
+    paused = on;
+    input.clear();
+    vel.x = vel.z = 0;
+    if (on && input.locked()) document.exitPointerLock?.();
+  }
+  function setEnabled(on) {
+    if (on === enabled) return;
     enabled = on;
-    sitting = false;
-    keys.clear();
-    dragging = false;
-    if (!on) {
-      if (document.pointerLockElement === canvas) document.exitPointerLock?.();
-      if (currentPrompt) {
-        currentPrompt = null;
-        onPrompt && onPrompt(null);
-      }
-      return;
-    }
-    if (fromCamera) {
-      pos.copy(fromCamera.position);
-      euler.setFromQuaternion(fromCamera.quaternion, 'YXZ');
-      yaw = euler.y;
-      pitch = clamp(euler.x, -1.35, 1.35);
-      // If switching from a very high aerial cinema shot, place the player gently on the nearest coastal spot
-      const g = groundAt(pos.x, pos.z);
-      if (pos.y > Math.max(g.y, 0) + 18) {
-        pos.set(...LANDMARKS[0].pos);
-        yaw = LANDMARKS[0].yaw;
-        pitch = LANDMARKS[0].pitch;
-      } else if (pos.y > 0.3 && pos.y < g.y + EYE_HEIGHT) {
-        pos.y = g.y + EYE_HEIGHT;
-      }
-      vel.set(0, 0, 0);
+    input.clear();
+    if (on) {
+      // Cinema can be hundreds of metres offshore or in the air. Resume
+      // the last walk, never drop the player out of a tracking shot.
+      if (!visited) teleportTo(LANDMARKS[0]);
+    } else {
+      vel.x = vel.z = 0;
+      if (input.locked()) document.exitPointerLock?.();
+      prompt = null;
+      onPrompt?.(null);
     }
   }
-
   function teleportTo(lm) {
-    sitting = false;
+    visited = true;
+    input.clear();
     vel.set(0, 0, 0);
+    sitting = swimming = floating = false;
+    steps = gait = 0;
     pos.set(...lm.pos);
     yaw = lm.yaw ?? 0;
     pitch = lm.pitch ?? 0;
-    swimming = pos.y < 0.4;
+    resolveSolids();
+    const floor = groundAt(pos.x, pos.z).y;
+    const surface = waveHeightAt(pos.x, pos.z);
+    swimming = surface - floor > 1.2 && pos.y < surface + 0.8;
     grounded = !swimming;
+    pos.y = swimming ? Math.max(pos.y, floor + SWIM_CLEARANCE) : floor + EYE;
+    floating = swimming && pos.y >= surface - 0.1;
+  }
+
+  function advance(dt, { forward, side, run, vertical }) {
+    const start = groundAt(pos.x, pos.z);
+    const surface = waveHeightAt(pos.x, pos.z);
+    const depth = surface - start.y;
+    // Separate thresholds prevent the swash line toggling between modes.
+    if (!swimming && depth > 1.22 && pos.y < surface + 0.7) {
+      swimming = true;
+      grounded = false;
+      floating = true;
+      vel.y = 0;
+    } else if (swimming && depth < 1.03) {
+      swimming = floating = false;
+      grounded = true;
+      pos.y = start.y + EYE;
+      vel.y = 0;
+    }
+
+    // An intentional downward gaze can initiate a dive; a small tilt at
+    // the horizon cannot. Explicit up/down inputs always override gaze.
+    const dive = swimming && (vertical < 0 || (!vertical && Math.sin(pitch) * forward < -0.36));
+    if (dive) floating = false;
+    const followGaze = swimming && !floating && !vertical;
+    const forwardScale = followGaze ? Math.cos(pitch) : 1;
+    const sx = Math.sin(yaw), cz = Math.cos(yaw);
+    direction.set(
+      side * cz - forward * sx * forwardScale,
+      swimming ? vertical || (followGaze ? Math.sin(pitch) * forward : 0) : 0,
+      -side * sx - forward * cz * forwardScale
+    ).clampLength(0, 1);
+    const speed = swimming ? SWIM * (run ? 1.45 : 1) : run ? RUN : WALK;
+    const k = damping(swimming ? 6 : grounded ? 15 : 4, dt);
+    vel.x += (direction.x * speed - vel.x) * k;
+    vel.z += (direction.z * speed - vel.z) * k;
+    previous.copy(pos);
+    pos.x = clamp(pos.x + vel.x * dt, BOUNDS.west, BOUNDS.east);
+    pos.z = clamp(pos.z + vel.z * dt, BOUNDS.north, BOUNDS.south);
+    resolveSolids();
+
+    // Slide along a raised deck edge or cliff instead of stepping through
+    // it. Evaluate the slope per metre, independent of the frame rate.
+    const clearance = swimming ? SWIM_CLEARANCE : EYE;
+    const blocked = () => {
+      const { y, wood } = groundAt(pos.x, pos.z);
+      const travel = Math.hypot(pos.x - previous.x, pos.z - previous.z);
+      const rise = wood ? 0.38 : Math.max(0.001, travel * 1.65);
+      return y > Math.max(start.y, pos.y - clearance) + rise;
+    };
+    if (blocked()) {
+      const x = pos.x;
+      pos.x = previous.x;
+      if (blocked()) {
+        pos.x = x;
+        pos.z = previous.z;
+        if (blocked()) pos.copy(previous);
+      }
+      resolveSolids();
+    }
+
+    const floor = groundAt(pos.x, pos.z);
+    const minY = floor.y + clearance;
+    if (swimming) {
+      const water = waveHeightAt(pos.x, pos.z);
+      if (!floating) {
+        vel.y += (direction.y * speed - vel.y) * damping(8, dt);
+        pos.y += vel.y * dt;
+        if (!dive && (pos.y >= water - 0.08 || (pos.y > water - 0.75 && direction.y >= 0))) floating = true;
+      }
+      if (floating) {
+        // Track the same waves as the rendered surface, keeping the lens
+        // clear even in a storm. No accumulating velocity or repeated jumps.
+        pos.y = Math.max(water + 0.45, pos.y + (water + 0.56 - pos.y) * damping(10, dt));
+        vel.y = 0;
+      }
+      if (pos.y <= minY) vel.y = Math.max(0, vel.y);
+      pos.y = Math.max(minY, pos.y);
+    } else {
+      vel.y -= 20 * dt;
+      pos.y += vel.y * dt;
+      grounded = pos.y <= minY || (grounded && pos.y - minY < 0.35);
+      if (grounded) {
+        pos.y = minY;
+        vel.y = 0;
+      }
+    }
+    if (floor.ceiling != null && pos.y > floor.ceiling) {
+      pos.y = floor.ceiling;
+      vel.y = Math.min(0, vel.y);
+    }
+    if (grounded) {
+      const distance = Math.hypot(pos.x - previous.x, pos.z - previous.z);
+      const stride = run ? 2.55 : 2.05;
+      gait += distance * Math.PI / stride;
+      steps += distance;
+      if (steps >= stride) {
+        steps -= stride;
+        onStep?.(floor.wood ? 'wood' : surfaceType(pos.x, pos.z, floor.y), run ? 0.85 : 0.55);
+      }
+    }
   }
 
   function update(dt) {
     if (!enabled) return;
-
-    const wantFwd = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
-    const wantSide = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
-    const wantRun = keys.has('ShiftLeft') || keys.has('ShiftRight');
-    const wantUp = keys.has('Space');
-    const wantDown = keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight');
-
-    // Stand up automatically if player tries to walk while resting in the chair
-    if (sitting && (wantFwd !== 0 || wantSide !== 0)) sitting = false;
-
-    if (!sitting) {
-      const g = groundAt(pos.x, pos.z);
-      const waterY = waveHeightAt(pos.x, pos.z);
-      const feetY = pos.y - EYE_HEIGHT;
-      const inDeepWater = g.y < waterY - 1.15 && feetY < waterY - 0.85;
-      swimming = inDeepWater || pos.y < waterY + 0.15;
-
-      // Forward & right vectors
-      if (swimming) {
-        // Full 3D swimming along gaze direction (look down + forward to dive!)
-        fwd.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)).normalize();
-      } else {
-        fwd.set(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
-      }
-      right.set(Math.cos(yaw), 0, -Math.sin(yaw)).normalize();
-
-      moveDir.set(0, 0, 0);
-      if (wantFwd !== 0) moveDir.addScaledVector(fwd, wantFwd);
-      if (wantSide !== 0) moveDir.addScaledVector(right, wantSide);
-      if (swimming) {
-        if (wantUp) moveDir.y += 0.85;
-        if (wantDown) moveDir.y -= 0.85;
-      }
-      if (moveDir.lengthSq() > 0.0001) moveDir.normalize();
-
-      const maxSpeed = swimming ? (wantRun ? SWIM_SPEED * 1.45 : SWIM_SPEED) : (wantRun ? RUN_SPEED : WALK_SPEED);
-      const accel = swimming ? 4.5 : (grounded ? 11.0 : 3.2);
-      const targetVx = moveDir.x * maxSpeed;
-      const targetVz = moveDir.z * maxSpeed;
-      vel.x += (targetVx - vel.x) * Math.min(1, dt * accel);
-      vel.z += (targetVz - vel.z) * Math.min(1, dt * accel);
-
-      if (swimming) {
-        const targetVy = moveDir.y * maxSpeed + (moveDir.y === 0 && pos.y > -1.8 ? (waterY + 0.45 - pos.y) * 0.65 : 0);
-        vel.y += (targetVy - vel.y) * Math.min(1, dt * 4.0);
-        grounded = false;
-      } else {
-        vel.y -= GRAVITY * dt;
-      }
-
-      pos.addScaledVector(vel, dt);
-
-      // Gentle island & ocean sanctuary bounds
-      pos.x = clamp(pos.x, -320, 210);
-      pos.z = clamp(pos.z, -460, 240);
-      pos.y = clamp(pos.y, -70, 95);
-
-      // House wall collisions (leaves open doorway passable!)
-      house.resolveCollision(pos, 0.42);
-
-      // Floor / terrain snapping
-      const gAfter = groundAt(pos.x, pos.z);
-      const minEyeY = gAfter.y + (swimming ? 0.65 : EYE_HEIGHT);
-      if (pos.y <= minEyeY) {
-        pos.y = minEyeY;
-        if (vel.y < 0) vel.y = 0;
-        if (!swimming) grounded = true;
-      } else if (!swimming && pos.y - minEyeY < 0.38 && vel.y <= 0.1) {
-        // Smoothly hug downhill slopes without micro-bouncing
-        pos.y = minEyeY;
-        vel.y = 0;
-        grounded = true;
-      }
-
-      // Contemplative walking head-bob & subtle surface footsteps
-      const horizSpeed = Math.hypot(vel.x, vel.z);
-      if (grounded && !swimming && horizSpeed > 0.35) {
-        const freq = wantRun ? 9.5 : 6.4;
-        bobPhase += dt * freq;
-        stepAccum += dt * horizSpeed;
-        const stride = wantRun ? 2.55 : 2.05;
-        if (stepAccum >= stride) {
-          stepAccum = 0;
-          const surf = gAfter.isWood ? 'wood' : surfaceType(pos.x, pos.z, gAfter.y);
-          onStep && onStep(surf, wantRun ? 0.85 : 0.55);
-        }
-      } else {
-        bobPhase += dt * 1.1;
-      }
+    if (!Number.isFinite(pos.x + pos.y + pos.z + yaw + pitch)) teleportTo(LANDMARKS[0]);
+    const commands = input.read(dt);
+    if (sitting && (commands.forward || commands.side)) stand();
+    previous.copy(pos);
+    if (!sitting && !paused) {
+      // Bound displacement even when the renderer drops frames.
+      const seconds = clamp(dt, 0, 0.1);
+      const n = Math.max(1, Math.ceil(seconds * 90));
+      for (let i = 0; i < n; i++) advance(seconds / n, commands);
     }
-
-    // Apply camera pose
-    const bobY = !sitting && grounded && !swimming ? Math.sin(bobPhase) * 0.048 * clamp(Math.hypot(vel.x, vel.z) / WALK_SPEED, 0, 1) : Math.sin(bobPhase * 0.9) * 0.025;
-    camera.position.set(pos.x, pos.y + bobY, pos.z);
+    const stride = Math.hypot(pos.x - previous.x, pos.z - previous.z);
+    const walking = grounded && !sitting && stride > 0.0002;
+    const bob = !reduced.matches && walking ? Math.sin(gait * 2) * 0.025 : 0;
+    camera.position.set(pos.x, pos.y + bob, pos.z);
     euler.set(pitch, yaw, 0, 'YXZ');
     camera.quaternion.setFromEuler(euler);
-    if (Math.abs(camera.fov - 56) > 0.05) {
-      camera.fov += (56 - camera.fov) * Math.min(1, dt * 4);
+    const fov = camera.aspect < 0.9 ? 73 : 62;
+    if (Math.abs(camera.fov - fov) > 0.02) {
+      camera.fov += (fov - camera.fov) * (reduced.matches ? 1 : damping(7, dt));
       camera.updateProjectionMatrix();
     }
-
-    // Contextual interaction prompt
-    const it = nearestInteraction();
-    const label = it ? it.label : null;
-    if (label !== currentPrompt) {
-      currentPrompt = label;
-      onPrompt && onPrompt(label);
+    const action = nearestInteraction();
+    if (prompt !== action) {
+      prompt = action;
+      onPrompt?.(action);
     }
   }
-
   return {
     get enabled() { return enabled; },
-    get pointerLocked() { return pointerLocked; },
+    get pointerLocked() { return input.locked(); },
     get position() { return pos; },
     get swimming() { return swimming; },
-    setEnabled,
-    teleportTo,
-    update,
+    get sitting() { return sitting; },
+    get yaw() { return yaw; },
+    get atEdge() {
+      return pos.x <= BOUNDS.west + 1 || pos.x >= BOUNDS.east - 1 ||
+        pos.z <= BOUNDS.north + 1 || pos.z >= BOUNDS.south - 1;
+    },
+    setEnabled, teleportTo, pause, update,
   };
 }

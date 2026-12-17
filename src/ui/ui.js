@@ -84,6 +84,7 @@ export function createUI(h) {
       return;
     }
     const fill = () => {
+      if (titleN !== n) return;
       $('.tc-kanji', titlecard).textContent = track.kanji;
       $('.tc-num', titlecard).textContent = `${ROMAN[track.n - 1]} · ${track.season.toUpperCase()}`;
       $('.tc-romaji', titlecard).textContent = track.title === track.romaji || track.n === 8 ? track.title : `${track.romaji} — ${track.title}`;
@@ -150,15 +151,43 @@ export function createUI(h) {
     h.onSeek(s.t.start + f * s.t.duration);
   });
   tl.addEventListener('keydown', (e) => {
+    if (!['ArrowRight', 'ArrowLeft'].includes(e.key)) return;
+    e.preventDefault();
     if (e.key === 'ArrowRight') h.onSeek(h.getTime() + 10);
     if (e.key === 'ArrowLeft') h.onSeek(h.getTime() - 10);
   });
+
+  tl.setAttribute('aria-valuemin', '0');
+  tl.setAttribute('aria-valuemax', ALBUM_END);
+  // A browser may suppress the next synthetic click after a two-finger
+  // gesture. Allow a thumb to open Places or interact even while walking.
+  for (const button of document.querySelectorAll('#bearing, #interact-prompt, #hud button')) {
+    button.addEventListener('touchend', e => {
+      if (!e.cancelable || !document.body.classList.contains('explore')) return;
+      const t = e.changedTouches[0];
+      if (!button.contains(document.elementFromPoint(t.clientX, t.clientY))) return;
+      e.preventDefault();
+      button.click();
+    }, { passive: false });
+  }
 
   const playBtn = $('#btn-play');
   playBtn.addEventListener('click', () => h.onToggle());
   modeBtn?.addEventListener('click', () => h.onToggleMode && h.onToggleMode());
   $('#btn-sound').addEventListener('click', () => h.onSound());
   $('#btn-full').addEventListener('click', () => h.onFull());
+  const extras = $('#btn-extras');
+  const hideExtras = () => extras.setAttribute('aria-expanded', 'false');
+  extras.addEventListener('click', () => {
+    extras.setAttribute('aria-expanded', String(extras.getAttribute('aria-expanded') !== 'true'));
+  });
+  document.addEventListener('click', e => { if (e.target !== extras) hideExtras(); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && extras.getAttribute('aria-expanded') === 'true') {
+      hideExtras();
+      extras.focus();
+    }
+  });
 
   function setTime(t, playing) {
     const tr = trackAt(t);
@@ -170,6 +199,8 @@ export function createUI(h) {
     $('.now-num').textContent = ROMAN[tr.n - 1];
     $('.now-title').textContent = `${tr.kanji}`;
     $('.now-time').textContent = `${fmtTime(t)} / ${fmtTime(ALBUM_END)}`;
+    tl.setAttribute('aria-valuenow', Math.floor(t));
+    tl.setAttribute('aria-valuetext', fmtTime(t));
     playBtn.classList.toggle('paused', !playing);
   }
 
@@ -186,46 +217,67 @@ export function createUI(h) {
 
   // ---------------- panels
   let current = null;
+  let previousFocus;
   document.querySelectorAll('[data-panel]').forEach((b) =>
     b.addEventListener('click', () => (current === b.dataset.panel ? closePanel() : openPanel(b.dataset.panel)))
   );
   $('.panel-close', panel).addEventListener('click', () => closePanel());
 
   function openPanel(name) {
+    if (!current) previousFocus = document.activeElement;
+    if (extras.getAttribute('aria-expanded') === 'true') previousFocus = extras;
+    hideExtras();
     current = name;
+    toastEl.classList.remove('on');
+    panel.inert = false;
+    body.scrollTop = 0;
     document.body.classList.add('panel-open');
     panel.classList.add('open');
     panel.setAttribute('aria-hidden', 'false');
     document.querySelectorAll('.menu [data-panel]').forEach((b) => b.classList.toggle('active', b.dataset.panel === name));
     ({ about: renderAbout, moods: renderMoods, score: renderScore, tide: renderTide, places: renderPlaces })[name]();
     h.onPanel(name);
+    $('.panel-close', panel).focus({ preventScroll: true });
   }
   function closePanel() {
+    if (!current) return;
     const was = current;
+    panel.inert = true;
     current = null;
     document.body.classList.remove('panel-open');
     panel.classList.remove('open');
     panel.setAttribute('aria-hidden', 'true');
     document.querySelectorAll('.menu [data-panel]').forEach((b) => b.classList.remove('active'));
-    if (was) h.onPanel(null, was);
+    h.onPanel(null, was);
+    previousFocus?.focus({ preventScroll: true });
   }
 
   function renderPlaces() {
     body.innerHTML = `<h2>Places</h2>
-      <p class="lead">One living coast — beach, pine hill, misty path, flower meadow, coastal room, and deep sea.</p>
-      <p>Choose a place to step into directly, or walk freely between them on foot and by sea.</p>
-      <div class="places-grid">${LANDMARKS.map((lm) => `<button class="place-card" data-place="${lm.id}"><span class="p-jp" lang="ja">${esc(lm.jp)}</span><span class="p-en">${esc(lm.label)}</span></button>`).join('')}</div>
-      <h3>Controls</h3>
-      <p class="muted"><strong>ZQSD / WASD / Arrows</strong> to walk · <strong>Shift</strong> to walk faster · <strong>Click &amp; Mouse</strong> to look around · <strong>Space / C</strong> to jump, swim &amp; dive underwater · <strong>E</strong> to push the swing or rest by the window · <strong>R</strong> for a harp ripple · <strong>V</strong> to toggle Cinema / Explore.</p>`;
-    body.querySelectorAll('[data-place]').forEach((b) =>
-      b.addEventListener('click', () => {
-        const lm = LANDMARKS.find((x) => x.id === b.dataset.place);
-        if (lm && h.onTravel) {
-          h.onTravel(lm);
-          closePanel();
-        }
-      })
-    );
+      <p class="chart-intro">Choose a place to visit it, or pin a bearing to find it yourself.</p>
+      <canvas class="chart" width="800" height="536" role="img" aria-label="Coastal relief chart. The dotted Michi path winds from the beach past the garden to the house."></canvas>
+      <div class="places-grid">${LANDMARKS.map(lm => {
+        const pinned = h.wayfinder.target === lm.id;
+        return `<div class="place-row">
+          <button class="place-card" data-place="${lm.id}"><span class="p-jp" lang="ja">${esc(lm.jp)}</span><span class="p-en">${esc(lm.label)}</span></button>
+          <button data-guide="${lm.id}" aria-label="${pinned ? 'Clear' : 'Pin'} bearing: ${esc(lm.label)}" title="${pinned ? 'Clear bearing' : 'Pin bearing'}" aria-pressed="${pinned}">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21C8 16 5 13 5 9a7 7 0 0 1 14 0c0 4-3 7-7 12Z"/><circle cx="12" cy="9" r="2.5"/></svg>
+          </button></div>`;
+      }).join('')}</div>
+      <h3>Exploring</h3>
+      <p class="muted touch-help">Use the left stick to walk. Push to its edge to run. Drag the view to turn, tap for a ripple. Hold Dive or Up in the sea. Tap a prompt to interact.</p>
+      <p class="muted key-help"><strong>ZQSD / WASD / arrows</strong> to move · <strong>Shift</strong> to run · Drag or click to look, <strong>Esc</strong> to release · <strong>J / L</strong> to turn · <strong>PgUp / PgDn</strong> to tilt · <strong>Space</strong> to jump or rise · <strong>C / Ctrl</strong> to dive · <strong>E</strong> to interact · <strong>R</strong> for a ripple · <strong>Home</strong> to return to the beach · <strong>V</strong> for Cinema.</p>`;
+    h.wayfinder.drawChart($('.chart', body));
+    body.querySelectorAll('[data-place]').forEach(b => b.addEventListener('click', () => {
+      const lm = LANDMARKS.find(x => x.id === b.dataset.place);
+      closePanel();
+      h.onTravel(lm);
+    }));
+    body.querySelectorAll('[data-guide]').forEach(b => b.addEventListener('click', () => {
+      const id = b.dataset.guide;
+      closePanel();
+      h.onGuide(h.wayfinder.target === id ? null : id);
+    }));
   }
 
   function renderAbout(tab = 'artist') {
@@ -438,6 +490,7 @@ export function createUI(h) {
       body.querySelectorAll('.palette [data-k]').forEach((b) => b.classList.toggle('current', b.dataset.k === cur));
     },
     showHud(on) {
+      hud.inert = !on;
       hud.classList.toggle('on', on);
     },
     showYT(on) {
@@ -451,12 +504,13 @@ export function createUI(h) {
     },
     setMode(explore) {
       document.body.classList.toggle('explore', explore);
+      if (!explore) document.body.classList.remove('swimming');
       if (modeBtn) modeBtn.textContent = explore ? 'Cinema' : 'Explore';
     },
-    setPrompt(text) {
-      if (!promptEl) return;
-      if (text) promptEl.textContent = text;
-      promptEl.classList.toggle('on', !!text);
+    setPrompt(kind) {
+      const actions = { chair: 'Rest by the window', bench: 'Sit by the sea', swing: 'Push the swing', stand: 'Stand up' };
+      $('span', promptEl).textContent = actions[kind] || '';
+      promptEl.classList.toggle('on', !!kind);
     },
     toast,
     wake,

@@ -13,7 +13,7 @@ Le concept complet (arc, partition visuelle, direction artistique) est dans
 ## Lancer le site
 
 ```bash
-npm install
+npm ci
 ```
 
 ```bash
@@ -27,6 +27,7 @@ npm run build
 ```
 
 Le dossier `dist/` est un site statique, à héberger n'importe où (GitHub Pages, Netlify…).
+Les tests de relief, de parcours et de collision se lancent avec `npm test`.
 
 ## L'expérience
 
@@ -34,10 +35,11 @@ Le dossier `dist/` est un site statique, à héberger n'importe où (GitHub Page
   la musique en temps réel (humeurs, caméra, titres, murmures). Si la vidéo est
   indisponible, le site bascule tout seul sur le mode sans musique.
 - **Explore the coast (mode jouable)** : déambuler librement en première personne sur
-  une **côte unifiée** reliant la plage, la colline aux pins, le chemin *Michi* (`道`),
-  le jardin fleuri et sa balançoire, la maison côtière surplombant la mer, et les fonds
-  sous-marins (nage et plongée libre). Bascule instantanée entre **Explore** et **Cinema**
-  à tout moment (`V` ou bouton HUD), ou voyage direct via **Places** (`P`).
+  une **côte 3D continue** : criques, falaises, jetée, colline aux pins, chemin *Michi*
+  (`道`), jardin et maison côtière, jusqu'aux récifs sous-marins. Le relief sur lequel
+  on marche est celui que l'on voit. On peut suivre la carte dans **Places** (`P`),
+  épingler une direction et rejoindre un lieu à pied, ou s'y rendre directement.
+  `V` et le bouton de mode basculent entre **Explore** et **Cinema**.
 - **Drift without music** : une mer, des pas sur le sable/bois/herbe et une harpe
   générés (Web Audio, gammes japonaises *yo*, *hirajōshi*, *insen*) remplacent l'album.
 - **Interactions** : cliquer ou appuyer sur `R` pour créer un cercle de lumière et une
@@ -57,16 +59,22 @@ Le dossier `dist/` est un site statique, à héberger n'importe où (GitHub Page
 
 | Touche | Action |
 |---|---|
-| V / Tab | basculer **Explore** (libre) ↔ **Cinema** (guidé) |
+| V | basculer **Explore** (libre) ↔ **Cinema** (guidé) ; Tab reste disponible pour la navigation au clavier hors verrouillage souris |
 | ZQSD / WASD / Flèches | marcher, grimper, nager (en mode Explore) |
-| Souris (clic pour verrouiller) | regarder autour de soi |
+| Souris (glisser ou cliquer pour verrouiller) | regarder autour de soi |
+| J / L · Page préc. / Page suiv. | orienter le regard au clavier |
 | Espace / C (ou Ctrl) | sauter / monter et plonger sous l'eau (Explore) · lecture/pause (Cinema) |
 | Shift | marcher plus vite |
-| E | interagir (balançoire, chaise devant la fenêtre) |
+| E | interagir (balançoire, siège, belvédère) |
+| Début (Home) | revenir à un point de départ sûr |
 | R | lancer un cercle de harpe sur l'eau |
-| P · M · S · A | Places · Moods · Score · About |
+| P · M | Places · Moods |
+| S · A | Score · About en mode Cinema (boutons disponibles en mode Explore) |
 | 1 … 8 | aller au morceau |
 | F | plein écran |
+
+**Sur écran tactile** : joystick pour se déplacer, glisser sur la scène pour
+regarder, et commandes à l'écran pour interagir, sauter ou plonger.
 
 ### Paramètres d'URL (pratique pour vérifier une scène)
 
@@ -81,15 +89,15 @@ Le dossier `dist/` est un site statique, à héberger n'importe où (GitHub Page
 
 | Fichier | Contenu |
 |---|---|
-| `src/world/terrain.js` | île côtière unifiée, reliefs, biomes, chemin *Michi*, points de repère |
-| `src/world/foliage.js` | pins noirs 3D, grand arbre & balançoire physique, herbes au vent, fleurs 3D, poteaux, lanternes, rochers |
-| `src/world/house.js` | maison côtière explorable (chambre, véranda, rideaux animés, pluie sur vitre, lampe *andon*) |
-| `src/player/controller.js` | contrôleur 1re personne (marche, collisions, nage/plongée, interactions) |
+| `src/world/terrain.js` | relief continu jusque sous l'eau, surface de collision, biomes, chemin *Michi* et points de repère |
+| `src/world/foliage.js`, `botany.js`, `coastalCraft.js` | pins, fleurs, jardin et balançoire, jetée, repères et collisions des décors |
+| `src/world/house.js`, `atelier.js` | maison côtière, véranda, chambre et objets artisanaux |
+| `src/player/`, `src/ui/wayfinder.js` | marche et nage, souris/clavier/tactile, orientation et carte de l'île |
 | `src/data/tracks.js` | minutages, titres, textes, **partition** (humeurs, plans, murmures) |
 | `src/data/moods.js` | le vocabulaire des humeurs (couleurs, vagues, pluie, neige…) |
 | `src/data/shots.js` | les plans de caméra sur l'île unifiée |
 | `src/data/content.js` | les textes de la section About |
-| `src/scene/*` | mer, ciel, météo, lumières, photographies, rayons |
+| `src/scene/*` | mer, écume et profondeur, ciel, météo, lumières, vie marine, photographies et rayons |
 | `src/post/post.js` | rendu impressionniste doux, bloom, grain, larmes, flou |
 | `src/audio/audio.js` | mer, harpe générée multi-gammes, filtre sous-marin et bruits de pas |
 

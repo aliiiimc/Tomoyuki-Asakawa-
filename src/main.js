@@ -18,11 +18,13 @@ import { createRays } from './scene/rays.js';
 import { createTerrain, LANDMARKS } from './world/terrain.js';
 import { createFoliage } from './world/foliage.js';
 import { createHouse } from './world/house.js';
+import { createWayfinder } from './ui/wayfinder.js';
 import { createPlayerController } from './player/controller.js';
 import { createPost } from './post/post.js';
 import { createAudio } from './audio/audio.js';
 import { createUI, loadLights } from './ui/ui.js';
 
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const params = new URLSearchParams(location.search);
 const lowPower = params.get('quality') === 'low' || (params.get('quality') !== 'high' && (matchMedia('(pointer: coarse)').matches || innerWidth < 700));
 const PR = Math.min(devicePixelRatio || 1, lowPower ? 1 : 1.5);
@@ -42,15 +44,15 @@ renderer.toneMapping = THREE.NoToneMapping;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.15, 12000);
 
-const sky = createSky();
-const ocean = createOcean();
-const terrain = createTerrain();
-const foliage = createFoliage();
+const sky = createSky({ lowPower });
+const ocean = createOcean({ lowPower });
+const terrain = createTerrain({ lowPower });
+const foliage = createFoliage({ lowPower });
 const house = createHouse(PR);
 const weather = createWeather(PR);
 const lights = createLights(PR);
 const photos = createPhotos();
-const rays = createRays();
+const rays = createRays({ lowPower });
 
 scene.add(
   sky,
@@ -135,14 +137,26 @@ const player = createPlayerController({
     addRipple(x, z, 1.3);
     if (generatedSound) audio.pluck(0.35 + Math.random() * 0.45, clock.mode === 'album' ? 0.35 : 0.65);
   },
-  onPrompt: (text) => ui.setPrompt(text),
+  onPrompt: (kind) => ui.setPrompt(kind),
+  onReset: () => {
+    wayfinder.pointTo(null);
+    ui.toast('Back on the beach');
+  },
 });
+const wayfinder = createWayfinder(player, house, foliage);
+const walkHint = () => matchMedia('(any-pointer: coarse)').matches
+  ? 'Stick to move · Drag to look · Tap compass'
+  : 'WASD / ZQSD · Drag to look · P for Places';
 
 function setExplore(on, landmark = null) {
   if (phase === 'end' && on) restartFromEnd(false);
   explore = on;
-  player.setEnabled(on, on && !landmark ? camera : null);
-  if (on && landmark) player.teleportTo(landmark);
+  player.setEnabled(on);
+  if (on && landmark) {
+    player.teleportTo(landmark);
+    wayfinder.pointTo(null);
+  }
+  if (on) canvas.focus({ preventScroll: true });
   ui.setMode(on);
   if (!on) {
     snap = true;
@@ -153,6 +167,11 @@ function setExplore(on, landmark = null) {
 
 // ---------------------------------------------------------------- UI
 const ui = createUI({
+  wayfinder,
+  onGuide: (id) => {
+    setExplore(true);
+    wayfinder.pointTo(id);
+  },
   onSeek: (s) => {
     clock.seek(s);
     snap = true;
@@ -164,7 +183,7 @@ const ui = createUI({
   setScore: (s) => setUserScore(s),
   currentMood: () => currentMoodName(clock.time),
   onPanel: (name) => {
-    if (name && document.pointerLockElement === canvas) document.exitPointerLock?.();
+    player.pause(!!name);
     if (name === 'moods') {
       free = true;
       resumeAfterFree = clock.playing;
@@ -193,22 +212,31 @@ const ui = createUI({
     if (document.fullscreenElement) document.exitFullscreen();
     else document.documentElement.requestFullscreen?.();
   },
-  onToggleMode: () => {
-    const next = !explore;
-    setExplore(next);
-    ui.toast(next ? 'Explore mode · ZQSD/WASD to walk, click to look' : 'Cinema mode · Following the tide', 3200);
-  },
+  onToggleMode: toggleMode,
   onTravel: (lm) => {
     setExplore(true, lm);
     ui.toast(`${lm.label} · ${lm.jp}`, 2400);
   },
 });
 
+function toggleMode() {
+  if (ui.panel) ui.closePanel();
+  const next = !explore;
+  setExplore(next);
+  ui.toast(next ? walkHint() : 'Cinema · Following the tide', 3100);
+}
+
+function hideIntro() {
+  const intro = document.getElementById('intro');
+  intro.inert = true;
+  intro.classList.add('gone');
+}
+
 function begin(withAlbum, fromT = 0, startExplore = false) {
   audio.unlock();
   phase = 'journey';
   journeyAge = startExplore ? 99 : 0;
-  document.getElementById('intro').classList.add('gone');
+  hideIntro();
   ui.showHud(true);
   if (withAlbum) {
     ui.showYT(true);
@@ -222,13 +250,14 @@ function begin(withAlbum, fromT = 0, startExplore = false) {
   }
   if (startExplore) {
     setExplore(true, LANDMARKS[0]);
-    ui.toast('Explore mode · ZQSD / WASD to walk · Click to look around', 4400);
+    ui.toast(walkHint(), 4400);
   }
   ui.wake();
 }
 
 function endJourney() {
   if (phase !== 'journey') return;
+  if (ui.panel) ui.closePanel();
   if (explore) setExplore(false);
   phase = 'end';
   ui.showEnd(true);
@@ -280,14 +309,15 @@ document.getElementById('btn-end-explore')?.addEventListener('click', () => {
 
 // keyboard shortcuts (respecting Explore mode movement keys!)
 addEventListener('keydown', (e) => {
-  if (e.target.closest && e.target.closest('textarea, input')) return;
-  if (phase === 'intro') return;
+  if (phase === 'intro' || e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
-  if (k === 'v' || e.code === 'Tab') {
+  if (k === 'escape') return ui.closePanel();
+  if (e.target.closest?.('textarea,input,select,[contenteditable]')) return;
+  if (e.code === 'Space' && e.target.closest?.('button,a')) return;
+  // Tab outside pointer lock must reach native buttons and the timeline.
+  if (k === 'v' || (e.code === 'Tab' && player.pointerLocked)) {
     e.preventDefault();
-    const next = !explore;
-    setExplore(next);
-    ui.toast(next ? 'Explore mode · ZQSD/WASD to walk, click to look' : 'Cinema mode · Following the tide', 3000);
+    toggleMode();
     return;
   }
   if (k === 'p') {
@@ -297,7 +327,6 @@ addEventListener('keydown', (e) => {
   if (k === 'm') ui.panel === 'moods' ? ui.closePanel() : ui.openPanel('moods');
   else if (k === 's' && !explore) ui.panel === 'score' ? ui.closePanel() : ui.openPanel('score');
   else if (k === 'a' && !explore) ui.panel === 'about' ? ui.closePanel() : ui.openPanel('about');
-  else if (k === 'escape') ui.closePanel();
   else if (k === 'f') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
   else if (/^[1-8]$/.test(k)) {
     clock.seek(TRACKS[Number(k) - 1].start);
@@ -323,8 +352,8 @@ const raycaster = new THREE.Raycaster();
 const waterPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 let pointerHeld = false;
 canvas.addEventListener('pointerdown', (e) => {
+  if (phase !== 'journey' || explore || ui.panel) return;
   pointerHeld = true;
-  if (phase === 'intro' || explore) return;
   const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
   const hit = new THREE.Vector3();
@@ -443,7 +472,7 @@ const forced = {
 };
 if (params.get('ui') === '0') document.body.classList.add('no-ui');
 if (forced.t !== null || forced.mode === 'explore' || forced.place) {
-  document.getElementById('intro').classList.add('gone');
+  hideIntro();
   phase = 'journey';
   journeyAge = 99;
   clock.startDrift(forced.t !== null ? forced.t : 35);
@@ -524,13 +553,19 @@ function frame(now) {
   snap = false;
   snapCam = false;
 
+  // Buoyancy, immersion, atmosphere and rendering share this exact instant.
+  U.uTime.value = elapsed;
+  U.uWaveTime.value += dt * mood.waveSpeed;
+  U.uCloudTime.value += dt * mood.cloudSpeed;
+  applyMood(mood);
+
   // --- camera placement: EITHER free first-person Explore OR choreographed Cinema
   if (explore && phase === 'journey') {
     player.update(dt);
   } else {
     const drift = 1 + mood.waveHeight * 0.35;
     const isInterior = house.isInside(shot.pos);
-    const dScale = isInterior ? 0.08 : 1.0;
+    const dScale = reducedMotion.matches ? 0 : isInterior ? 0.08 : 1.0;
     camera.position.copy(shot.pos);
     camera.position.x += Math.sin(elapsed * 0.071) * 1.1 * drift * dScale;
     camera.position.y += Math.sin(elapsed * 0.113) * 0.4 * drift * dScale;
@@ -552,7 +587,9 @@ function frame(now) {
   sky.position.copy(camera.position);
 
   // --- underwater state & splash audio/FX
-  const under = camera.position.y < -0.05;
+  const depth = waveHeightAt(camera.position.x, camera.position.z) - camera.position.y;
+  const under = depth > (wasUnder ? -0.08 : 0.08);
+  if (explore) wayfinder.update(depth);
   if (firstFrame) wasUnder = under;
   if (under !== wasUnder && phase !== 'intro') {
     splash = 1;
@@ -560,16 +597,12 @@ function frame(now) {
   }
   wasUnder = under;
   if (splash > 0) splash = Math.max(0, splash - dt * 1.1);
-  U.uUnderwater.value = under ? 1 : 0;
-  U.uDepth.value = Math.max(0, -camera.position.y);
+  U.uUnderwater.value = THREE.MathUtils.smoothstep(depth, -0.18, 0.18);
+  U.uDepth.value = Math.max(0, depth);
   audio.setUnderwater(under);
   audio.setMoodScale(mood);
 
   // --- uniforms & living world updates
-  U.uTime.value = elapsed;
-  U.uWaveTime.value += dt * mood.waveSpeed;
-  U.uCloudTime.value += dt * mood.cloudSpeed;
-  applyMood(mood);
   camera.getWorldDirection(fwd);
   U.uTrembleCenter.value.set(camera.position.x + fwd.x * 55, camera.position.z + fwd.z * 55);
 
@@ -577,7 +610,7 @@ function frame(now) {
   house.update && house.update(elapsed, mood);
   weather.update(camera, mood);
   lights.update(camera, mood, dt);
-  photos.update(camera, mood);
+  photos.update(camera, mood, explore);
   rays.update(camera, mood);
 
   // --- automatic harp rings & generated harp
@@ -622,7 +655,7 @@ function frame(now) {
   ui.setCover(coverVis, coverOpen);
 
   // --- text overlays
-  if (phase === 'journey' && !free) {
+  if (phase === 'journey' && !free && !explore) {
     const tr = trackAt(t);
     const local = t - tr.start;
     const showTitle = tr.n === 1 ? t > 27 && t < 50 : local > 2.5 && local < 21;
@@ -649,9 +682,9 @@ function frame(now) {
   post.apply(mood, {
     time: elapsed,
     fade: phase === 'intro' ? 0.32 : 0,
-    splash,
-    underwater: under ? 1 : 0,
-    flash,
+    splash: reducedMotion.matches ? 0 : splash,
+    underwater: U.uUnderwater.value,
+    flash: reducedMotion.matches ? 0 : flash,
     moonDir: U.uMoonDir.value,
   });
   post.render();

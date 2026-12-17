@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { batchAtelier, dressAtelier } from './atelier.js';
 import { U } from '../engine/uniforms.js';
 import { NOISE, COMMON_UNIFORMS, SKY, FOG, PAINTERLY_LIGHT } from '../gl/chunks.js';
 import { HOUSE_POS, HOUSE_FLOOR_Y, terrainHeight } from './terrain.js';
@@ -118,6 +119,17 @@ void main(){
   float flicker = 0.94 + 0.06 * sin(uTime * 4.3) * sin(uTime * 2.7);
   vec3 lampLight = vec3(1.18, 0.76, 0.38) * att * flicker;
   col += base * lampLight * ndl * 0.82 * ao;
+
+  // Warm reflected light under the porch eaves, with a falloff at the stairs.
+  if (vRoom.z > 3.46) {
+    vec3 lampOffset = vec3(2.48 - abs(vRoom.x), 2.46 - vRoom.y, 4.36 - vRoom.z);
+    float falloff = 1.0 / (1.0 + dot(lampOffset, lampOffset) * .89);
+    col += base * vec3(1.43,.72,.27) * falloff * flicker;
+  }
+  if (insideBox && vRoom.y < .075){
+    float cabinet = length(max(abs(vRoom.xz - vec2(2.58,-.54)) - vec2(.3,.93),0.));
+    col *= .55 + .45*smoothstep(.0,.34,cabinet);
+  }
 
   // Projected four-pane window light & mullion cross shadow onto the waxed cedar floor!
   if (uWindowGlow > 0.5){
@@ -250,15 +262,11 @@ uniform vec3 uLampPos;
 varying vec2 vUv;
 varying vec3 vWorld;
 void main(){
-  // Delicate kumiko wooden lattice grid over glowing handmade washi paper
-  float gx = abs(fract(vUv.x * 4.0) - 0.5);
-  float gy = abs(fract(vUv.y * 8.0) - 0.5);
-  float woodBar = 1.0 - smoothstep(0.025, 0.04, gx) * smoothstep(0.018, 0.032, gy);
+  // Depth is supplied by the actual kumiko slats mounted over this paper.
   float fiber = 0.94 + 0.06 * fbm3(vUv * 40.0);
   float d = length(uLampPos - vWorld);
   vec3 paper = (uSkyHorizon * 0.35 + uGlow * 0.22 + vec3(1.15, 0.82, 0.45) * (0.85 / (1.0 + d * d * 0.16))) * fiber;
-  vec3 wood = vec3(0.18, 0.12, 0.08);
-  vec3 col = applyFog(mix(paper, wood, woodBar), vWorld);
+  vec3 col = applyFog(paper, vWorld);
   gl_FragColor = vec4(col, 1.0);
 }
 `;
@@ -329,9 +337,9 @@ export function createHouse(pixelRatio) {
   const extPlasterMat = makeMat('#cfc7b6', { rough: 0.94, mode: 2, map: plasterTex, uvScale: 2.2, roofSnow: true });
   const ceilingMat = makeMat('#a88d70', { rough: 0.82, mode: 1, map: woodTex, uvScale: 2.0 });
   const floorMat = makeMat('#e2cdb4', { rough: 0.36, mode: 1, map: woodTex, uvScale: 2.2, windowGlow: true });
-  const cedarMat = makeMat('#5a402c', { rough: 0.72, mode: 1, map: woodTex, uvScale: 1.2, roofSnow: true });
-  const darkCedarMat = makeMat('#3b281b', { rough: 0.68, mode: 1, map: woodTex, uvScale: 1.0 });
-  const roofMat = makeMat('#1f252a', { rough: 0.78, roofSnow: true });
+  const cedarMat = makeMat('#855535', { rough: 0.72, mode: 1, map: woodTex, uvScale: 1.2, roofSnow: true });
+  const darkCedarMat = makeMat('#533927', { rough: 0.68, mode: 1, map: woodTex, uvScale: 1.0 });
+  const roofMat = makeMat('#424d5a', { rough: 0.78, roofSnow: true });
   const frameMat = makeMat('#ebe4d6', { rough: 0.62 });
   const chairMat = makeMat('#9c7350', { rough: 0.52, mode: 1, map: woodTex, uvScale: 0.8 });
   const cushionMat = makeMat('#dfd8c8', { rough: 0.92, mode: 2, map: plasterTex, uvScale: 4.0 });
@@ -358,9 +366,10 @@ export function createHouse(pixelRatio) {
   group.add(tatami);
 
   // Veranda deck (engawa) on +z entry side, wooden balustrade & entrance steps
-  addBox(W + 0.45, 0.16, 1.72, cedarMat, 0, -0.09, D / 2 + 0.86);
-  addBox(2.4, 0.14, 0.52, cedarMat, 0, -0.27, D / 2 + 1.90);
-  addBox(2.4, 0.14, 0.52, cedarMat, 0, -0.45, D / 2 + 2.38);
+  addBox(W + 0.45, 0.14, 1.72, darkCedarMat, 0, -.114, D / 2 + .86);
+  addBox(2.4, .37, .51, cedarMat, 0, -.385, D / 2 + 1.926);
+  addBox(2.34, .62, 1.26, darkCedarMat, 0, -.495, D / 2 + 1.24);
+  addBox(2.4, .26, .50, cedarMat, 0, -.51, D / 2 + 2.43);
   // Veranda wooden side railings (leaving center steps wide open)
   for (const side of [-1, 1]) {
     const rx0 = side * 1.32, rx1 = side * (W / 2 + 0.15);
@@ -400,6 +409,16 @@ export function createHouse(pixelRatio) {
     })
   );
   shojiPanel.add(shojiScreen);
+  for (let i = 0; i <= 4; i++){
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(i % 4 ? .017 : .045, DOOR.y1, .038), darkCedarMat);
+    bar.position.set(-.56 + i * .28, 0, .014);
+    shojiPanel.add(bar);
+  }
+  for (let i = 1; i < 8; i++){
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(1.12, .017, .042), darkCedarMat);
+    rail.position.set(0, -DOOR.y1 / 2 + i * DOOR.y1 / 8, .016);
+    shojiPanel.add(rail);
+  }
   const sFrameTop = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.05, 0.05), darkCedarMat); sFrameTop.position.y = DOOR.y1 / 2 - 0.02;
   const sFrameBot = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.08, 0.05), darkCedarMat); sFrameBot.position.y = -DOOR.y1 / 2 + 0.04;
   shojiPanel.add(sFrameTop, sFrameBot);
@@ -423,26 +442,6 @@ export function createHouse(pixelRatio) {
   }
   for (const bz of [-2.2, -0.75, 0.75, 2.2]) addBox(W - 0.08, 0.13, 0.12, darkCedarMat, 0, H - 0.065, bz);
   for (const bx of [-1.8, -0.6, 0.6, 1.8]) addBox(0.05, 0.05, D - 0.1, cedarMat, bx, H - 0.025, 0);
-
-  // Sloped Japanese Gable Roof with Exposed Eave Rafters (Taruki)
-  const roofW = W + 2.0;
-  const roofD = D + 2.8;
-  const slopeLen = roofW * 0.56;
-  const pitch = 0.34;
-  for (const side of [-1, 1]) {
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(slopeLen, 0.16, roofD), roofMat);
-    slab.position.set(side * (slopeLen * 0.45), H + 0.58, 0.28);
-    slab.rotation.z = -side * pitch;
-    group.add(slab);
-    // Exposed cedar rafters under overhanging eaves
-    for (let rz = -roofD / 2 + 0.4; rz <= roofD / 2 - 0.3; rz += 0.68) {
-      const rafter = new THREE.Mesh(new THREE.BoxGeometry(slopeLen, 0.06, 0.06), darkCedarMat);
-      rafter.position.set(side * (slopeLen * 0.45), H + 0.48, 0.28 + rz);
-      rafter.rotation.z = -side * pitch;
-      group.add(rafter);
-    }
-  }
-  addBox(0.24, 0.22, roofD + 0.2, darkCedarMat, 0, H + 1.18, 0.28);
 
   // Delicate Japanese Glass Wind Chime (Fūrin) hanging from the veranda eave!
   const furin = new THREE.Group();
@@ -650,6 +649,15 @@ export function createHouse(pixelRatio) {
   }
   group.add(andonGroup);
 
+  const { vinyl, label, stamp } = dressAtelier({
+    group, box: addBox, cedar: cedarMat, dark: darkCedarMat, plaster: extPlasterMat,
+    tile: roofMat, paper: andonCore.material, height: H,
+    brass: makeMat('#c7955e', { rough: .27 }),
+    indigo: makeMat('#27354a', { rough: .28 }),
+    washi: makeMat('#d7c595', { rough: .83 }),
+  });
+  batchAtelier(group, new Set([vinyl, label, stamp, tanzaku]));
+
   // Volumetric shaft of moonlight/sunlight streaming in through the window
   const beamGeo = new THREE.BufferGeometry();
   const beamVerts = new Float32Array([
@@ -748,7 +756,7 @@ export function createHouse(pixelRatio) {
     tmpL.copy(pos).applyMatrix4(invMat);
     const lx = tmpL.x, ly = tmpL.y, lz = tmpL.z;
     if (ly < -0.5 || ly > H + 1.2) return false;
-    if (Math.abs(lx) > W / 2 + 1.4 || Math.abs(lz) > D / 2 + 2.2) return false;
+    if (Math.abs(lx) > W / 2 + 1.4 || Math.abs(lz) > D / 2 + 2.5) return false;
 
     const hw = W / 2, hd = D / 2;
     const t = 0.14 + radius;
@@ -772,6 +780,23 @@ export function createHouse(pixelRatio) {
     pushOutRect(-hw - t, DOOR.x0 + radius * 0.5, hd - t, hd + t);
     pushOutRect(DOOR.x1 - radius * 0.5, hw + t, hd - t, hd + t);
 
+    // The centre of the veranda stays clear all the way up the two steps.
+    if (ly < 2.55) {
+      pushOutRect(-3.34-radius, -1.28+radius, 4.985-radius, 5.102+radius);
+      pushOutRect(1.28-radius, 3.34+radius, 4.985-radius, 5.102+radius);
+      for (const sign of [-1, 1]) {
+        const x = sign * 3.17;
+        pushOutRect(x-.12-radius, x+.12+radius, hd-radius, 5.12+radius);
+      }
+    }
+    if (ly < 2.65 && Math.abs(lx) < hw && Math.abs(lz) < hd) {
+      // Chair, pedestal table, floor lamp, low bookshelf and record cabinet.
+      pushOutRect(.44-radius, 1.06+radius, -1.85-radius, -1.22+radius);
+      pushOutRect(-2.12-radius, -1.37+radius, -2.92-radius, -2.18+radius);
+      pushOutRect(-2.39-radius, -2.05+radius, -2.27-radius, -1.92+radius);
+      pushOutRect(-3.04-radius, -2.49+radius, -.58-radius, 1.28+radius);
+      pushOutRect(2.23-radius, 3.03+radius, -1.53-radius, .435+radius);
+    }
     if (moved) pos.copy(tmpL).applyMatrix4(group.matrixWorld);
     return moved;
   }
@@ -784,6 +809,7 @@ export function createHouse(pixelRatio) {
     getFloorHeight,
     resolveCollision,
     update(elapsed, mood) {
+      vinyl.rotation.y = -elapsed * (Math.PI * 10 / 9); // 33 1/3 rpm
       tanzaku.rotation.z = Math.sin(elapsed * 1.9) * (0.14 + mood.wind * 0.35);
       tanzaku.rotation.x = Math.cos(elapsed * 1.4) * (0.08 + mood.wind * 0.2);
     },

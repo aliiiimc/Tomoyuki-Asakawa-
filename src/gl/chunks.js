@@ -69,21 +69,24 @@ vec3 fogTint(vec3 d){
 vec2 cloudSample(vec3 d){
   if (d.y <= 0.002) return vec2(0.0);
   float h = d.y + 0.12;
-  vec2 uv = d.xz / h * 0.68;
+  // Render a cloud layer at world altitude, not a camera-locked backdrop.
+  // The near bank shows parallax as you cross the island or rise in Cinema.
+  vec2 uv = d.xz / h * (0.68 - cameraPosition.y * 0.00037) + cameraPosition.xz * 0.00037;
   vec2 w = vec2(uCloudTime * 0.016, uCloudTime * 0.004);
 
-  // Domain warp for organic painterly brushstroke billowing
-  vec2 warp = vec2(fbm3(uv * 0.9 + w * 0.7), fbm3(uv * 0.9 - w * 0.5 + 4.2));
-  vec2 uvw = uv + (warp - 0.5) * 0.45;
-
-  float base = fbm(uvw * 1.15 + w);
-  float detail = fbm3(uvw * 3.1 - w * 1.4);
-  float n = base * 0.72 + detail * 0.28;
-
-  // Offset sample toward the light source for fake self-shadowing / lit rims (Shinkai look)
   vec2 lightOff = normalize(uMoonDir.xz + 1e-4) * 0.09;
-  float nLit = fbm((uvw + lightOff) * 1.15 + w) * 0.72 + detail * 0.28;
-
+#ifdef LOW_POWER
+  float n = fbm3(uv * 1.15 + w) * 1.10;
+  float nLit = fbm3((uv + lightOff) * 1.15 + w) * 1.10;
+#else
+  // Lower and upper banks move at different speeds. A nearby sample
+  // toward the source estimates how much of the edge sees direct light.
+  vec2 warp = vec2(vnoise(uv * 0.9 + w * 0.7), vnoise(uv * 0.9 - w * 0.5 + 4.2));
+  vec2 base = (uv + (warp - 0.5) * 0.43) * 1.15 + w;
+  float cirrus = fbm3(uv * vec2(2.6, 4.1) - w * 1.4);
+  float n = fbm(base) * 0.75 + cirrus * 0.25;
+  float nLit = fbm3(base + lightOff) * 0.83 + cirrus * 0.25;
+#endif
   float cov = smoothstep(1.0 - uCloudCover * 0.96, 1.38 - uCloudCover * 0.85, n + 0.18);
   float md = max(dot(d, uMoonDir), 0.0);
   cov *= 1.0 - uCloudBreak * smoothstep(0.84, 0.985, md);
@@ -107,12 +110,13 @@ vec3 starField(vec3 d){
       vec3 o = vec3(hash13(c + 1.3), hash13(c + 2.7), hash13(c + 5.1)) * 0.6 + 0.2;
       float r = length(fract(p) - o);
       float tw = 0.55 + 0.45 * sin(uTime * (0.7 + h * 2.3) + h * 61.0);
-      float b = smoothstep(0.32, 0.0, r) * tw * ((h - th) / (1.0 - th) * 0.85 + 0.15);
+      float b = (1.0 - smoothstep(0.0, 0.32, r)) * tw * ((h - th) / (1.0 - th) * 0.85 + 0.15);
       acc += b * (l == 0 ? vec3(0.84, 0.91, 1.0) : vec3(1.0, 0.95, 0.86) * 1.6);
     }
   }
   // Faint starry haze band (Milky Way mist)
-  float band = exp(-pow(d.x * 0.65 - d.y * 0.75 + 0.22, 2.0) * 14.0);
+  float lane = d.x * 0.65 - d.y * 0.75 + 0.22;
+  float band = exp(-lane * lane * 14.0);
   float neb = fbm3(d.xz * 4.0 + d.y * 3.0) * band * 0.08;
   acc += vec3(0.55, 0.66, 0.85) * neb;
   return acc * uStars * smoothstep(-0.02, 0.18, d.y);
@@ -122,16 +126,20 @@ vec3 skyColor(vec3 d, bool withClouds){
   vec3 col = skyGradient(d);
   float md = dot(d, uMoonDir);
   float r = uMoonSize * 0.01745;
-  float disc = smoothstep(cos(r), cos(r * 0.78), md);
+  float disc = smoothstep(cos(r * 1.05), cos(r * 0.92), md);
   col += starField(d) * (1.0 - disc);
-  // Luminous moon disc with gentle atmospheric corona
-  col = mix(col, uMoonColor * 1.65, disc * uMoonVisible);
+  if (disc > 0.0) {
+    vec2 local = (d.xy - uMoonDir.xy) / max(r, 0.0001);
+    float maria = smoothstep(0.30, 0.74, fbm3(local * 2.9));
+    float limb = smoothstep(0.3, 1.0, length(local));
+    col = mix(col, uMoonColor * (1.64 - 0.38 * maria - 0.16 * limb), disc * uMoonVisible);
+  }
   if (withClouds){
     vec2 cl = cloudSample(d);
     float c = cl.x;
     float rim = cl.y;
     float mdp = max(md, 0.);
-    vec3 shadowCol = mix(uSkyTop * 0.52, uSkyHorizon * 0.48, smoothstep(0.55, 0.0, d.y)) * (1.0 - uCloudDark * 0.55);
+    vec3 shadowCol = mix(uSkyTop * 0.52, uSkyHorizon * 0.48, (1.0 - smoothstep(0.0, 0.55, d.y))) * (1.0 - uCloudDark * 0.55);
     vec3 litCol = mix(uSkyHorizon * 0.88, uGlow * 0.72, 0.45) * (1.0 - uCloudDark * 0.4);
     vec3 cc = mix(shadowCol, litCol, rim * 0.75 + 0.15);
     // Silver lining around moon/sun
@@ -139,26 +147,37 @@ vec3 skyColor(vec3 d, bool withClouds){
     cc += uGlow * silver * (0.4 + 0.8 * rim);
     col = mix(col, cc, c * 0.92);
   }
-  if (d.y < 0.0) col = mix(col, fogTint(d), smoothstep(0.0, -0.05, d.y));
+  if (d.y < 0.0) col = mix(col, fogTint(d), smoothstep(0.0, 0.05, -d.y));
   return col;
 }
 `;
 
 export const FOG = /* glsl */ `
+// All surfaces, the underside of the ocean and the far water column fade
+// into the same directional scattering colour. Red attenuates first.
+vec3 seaScatter(vec3 d){
+  float up = smoothstep(-0.74, 0.68, d.y);
+  vec3 deep = mix(vec3(0.003, 0.018, 0.046), vec3(0.016, 0.106, 0.155), up);
+  vec3 hue = mix(deep, uFogColor * vec3(0.21, 0.72, 0.96), 0.33);
+  return hue * exp(-uDepth * 0.012) * (0.25 + 0.9 * up);
+}
+
 vec3 applyFog(vec3 col, vec3 wpos){
   vec3 dv = wpos - cameraPosition;
-  float dist = length(dv);
-  if (uUnderwater > 0.5){
-    float f = 1.0 - exp(-dist * 0.017);
-    float depthLight = exp(-max(-wpos.y, 0.0) * 0.011);
-    vec3 fc = uFogColor * exp(-uDepth * 0.011) * (0.52 + 0.48 * depthLight);
-    return mix(col, fc, f);
+  float dist = max(length(dv), 0.0001);
+  vec3 dir = dv / dist;
+  if (uUnderwater > 0.0) {
+    vec3 transmission = exp(-dist * vec3(0.045, 0.026, 0.020));
+    vec3 throughSea = mix(seaScatter(dir), col, transmission);
+    if (uUnderwater >= 1.0) return throughSea;
+    col = mix(col, throughSea, uUnderwater);
   }
-  // Height-modulated coastal mist: thicker near water & valleys, clearer high up
-  float heightMist = exp(-max(wpos.y, 0.0) * 0.014);
-  float dens = uFogDensity * (0.72 + 0.48 * heightMist);
+  // High aerial shots look through less ground-hugging sea mist.
+  float altitude = max(wpos.y, 0.0) + max(cameraPosition.y, 0.0);
+  float heightMist = exp(-altitude * 0.007);
+  float dens = uFogDensity * (0.36 + 0.84 * heightMist);
   float f = 1.0 - exp(-pow(dist * dens, 1.32));
-  return mix(col, fogTint(normalize(dv)), clamp(f, 0.0, 1.0));
+  return mix(col, fogTint(dir), f * (1.0 - uUnderwater));
 }
 `;
 

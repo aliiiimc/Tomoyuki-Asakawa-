@@ -5,7 +5,7 @@ import { NOISE, COMMON_UNIFORMS, SKY, FOG } from '../gl/chunks.js';
 // "Prussian Blue": photographs no one will look for again, sinking into the deep.
 // In "Yurameki" they rise back up, tinted with the colours of the pieces before.
 const vert = /* glsl */ `
-uniform float uTime, uRise, uAmount;
+uniform float uTime, uRise, uAmount, uExplore;
 uniform vec3 uAnchor;
 attribute vec4 aSeed;
 varying vec2 vUv;
@@ -25,14 +25,17 @@ void main(){
   p.x = mod(p.x - uAnchor.x, box.x);
   p.z = mod(p.z - uAnchor.z, box.z);
   p += uAnchor - box * 0.5;
-  float under = smoothstep(-1.0, -8.0, p.y);
+  float under = smoothstep(1.0, 8.0, -p.y);
+  float distanceToEye = length(p - cameraPosition);
+  float fade = smoothstep(2.0 + 3.0 * uExplore, 6.0 + 5.0 * uExplore, distanceToEye);
+  fade *= 1.0 - smoothstep(40.0, 55.0, distanceToEye);
   vec3 ang = vec3(uTime * 0.11 * (aSeed.x - 0.5) + aSeed.y * 6.0, uTime * 0.07 * (aSeed.z - 0.5) + aSeed.w * 6.0, sin(uTime * 0.3 + aSeed.x * 10.0) * 0.4);
-  vec3 lp = vec3(position.x * 1.0, position.y * 1.22, 0.0) * (3.6 + aSeed.w * 2.6);
+  vec3 lp = vec3(position.x * 1.0, position.y * 1.22, 0.0) * (3.6 + aSeed.w * 2.6) * mix(1.0, 0.25, uExplore);
   vec3 wp = p + rot(ang) * lp;
   vUv = uv;
   vWorld = wp;
   vSeed = aSeed;
-  vA = uAmount * under;
+  vA = uAmount * under * fade;
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
 }
 `;
@@ -100,10 +103,14 @@ export function createPhotos() {
   geo.setAttribute('position', plane.attributes.position);
   geo.setAttribute('uv', plane.attributes.uv);
   const seeds = new Float32Array(N * 4);
-  for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random();
+  let seed = 1993;
+  for (let i = 0; i < seeds.length; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    seeds[i] = seed / 4294967296;
+  }
   geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 4));
   geo.instanceCount = N;
-  const uniforms = { ...U, uRise: { value: 0 }, uAmount: { value: 0 }, uAnchor: { value: new THREE.Vector3() } };
+  const uniforms = { ...U, uRise: { value: 0 }, uAmount: { value: 0 }, uExplore: { value: 0 }, uAnchor: { value: new THREE.Vector3() } };
   const mesh = new THREE.Mesh(
     geo,
     new THREE.ShaderMaterial({
@@ -112,14 +119,21 @@ export function createPhotos() {
       fragmentShader: frag,
       side: THREE.DoubleSide,
       transparent: true,
+      depthWrite: false,
+      forceSinglePass: true,
     })
   );
   mesh.frustumCulled = false;
   return {
     mesh,
-    update(camera, mood) {
-      const diveBoost = U.uUnderwater.value > 0.5 ? Math.max(0, Math.min(1, (-camera.position.y - 5) / 14)) * 0.72 : 0;
-      uniforms.uAmount.value = Math.max(mood.photos, diveBoost) * (U.uUnderwater.value > 0.5 ? 1 : 0);
+    update(camera, mood, explore = false) {
+      // Keep the original photographic sequence in Cinema. In Explore,
+      // leave room for the reef and shoals, even in Prussian Blue.
+      geo.instanceCount = explore ? 88 : N;
+      uniforms.uExplore.value = explore ? 1 : 0;
+      const dive = THREE.MathUtils.smoothstep(U.uDepth.value, 5, 19);
+      const amount = explore ? Math.max(0.35 * dive, mood.photos * 0.62) : Math.max(0.72 * dive, mood.photos);
+      uniforms.uAmount.value = amount * U.uUnderwater.value;
       uniforms.uRise.value = mood.photosRise;
       uniforms.uAnchor.value.copy(camera.position);
       mesh.visible = uniforms.uAmount.value > 0.01;
