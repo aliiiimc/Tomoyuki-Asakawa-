@@ -21,17 +21,18 @@ void main(){
   vec3 d = normalize(vDir);
   vec3 col = vec3(0.0);
   if (uUnderwater < 1.0) col = skyColor(d, true);
+  // The sky is a smooth ramp over half the screen: break up 8-bit banding.
+  col *= 1.0 + (hash12(gl_FragCoord.xy + fract(uTime) * 61.0) - 0.5) * 0.018;
   if (uUnderwater > 0.0) col = mix(col, seaScatter(d), uUnderwater);
   gl_FragColor = vec4(col, 1.0);
 }
 `;
 
-export function createSky({ lowPower = false } = {}) {
+export function createSky() {
   // A cube is sufficient: the ray direction is normalized per pixel. Draw
   // after opaque geometry so the sky shader can skip occluded fragments.
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.ShaderMaterial({
     uniforms: { ...U },
-    defines: lowPower ? { LOW_POWER: 1 } : {},
     vertexShader: vert,
     fragmentShader: frag,
     side: THREE.BackSide,

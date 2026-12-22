@@ -360,3 +360,155 @@ export function createNocturnePrintTexture() {
 
   return finalize(cv, { srgb: true, repeat: false, aniso: 4 });
 }
+
+// Four kinds of foliage on one 1024 px sheet, seen as small sprays that the
+// canopies turn in every direction: 0 pine needles, 1 cherry blossom,
+// 2 broad leaves, 3 hydrangea. Colours are bled under the transparent texels
+// so that the mip chain never draws a dark outline.
+export function createFoliageAtlas() {
+  const S = 512;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = S * 2;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  const r = rng(77);
+  const tau = Math.PI * 2;
+  const rand = (a, b) => a + (b - a) * r();
+  const inCell = (i, draw) => {
+    ctx.save();
+    ctx.translate((i % 2) * S, Math.floor(i / 2) * S);
+    ctx.beginPath();
+    ctx.rect(0, 0, S, S);
+    ctx.clip();
+    draw();
+    ctx.restore();
+  };
+
+  inCell(0, () => {
+    // Fascicles radiating from short twigs, darker underneath.
+    for (let layer = 0; layer < 3; layer++) {
+      for (let k = 0; k < 15; k++) {
+        const a = rand(0, tau), d = Math.sqrt(r()) * 142;
+        const x = 256 + Math.cos(a) * d, y = 256 + Math.sin(a) * d;
+        const n = 34, lit = 0.42 + layer * 0.24 + rand(-0.08, 0.1);
+        for (let i = 0; i < n; i++) {
+          const b = tau * i / n + rand(-0.12, 0.12), l = rand(58, 98);
+          ctx.strokeStyle = `rgb(${88 * lit + 18},${150 * lit + 24},${92 * lit + 16})`;
+          ctx.lineWidth = rand(2.4, 4.2);
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.quadraticCurveTo(x + Math.cos(b) * l * 0.55, y + Math.sin(b) * l * 0.55 - 5, x + Math.cos(b + 0.10) * l, y + Math.sin(b + 0.10) * l);
+          ctx.stroke();
+        }
+      }
+    }
+  });
+
+  const blossom = (x, y, size, turn, tone, squash) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(turn);
+    ctx.scale(1, squash);
+    for (let i = 0; i < 5; i++) {
+      ctx.save();
+      ctx.rotate(tau * i / 5);
+      const g = ctx.createLinearGradient(0, 0, 0, -size);
+      g.addColorStop(0, `rgb(${232 * tone},${140 * tone},${166 * tone})`);
+      g.addColorStop(0.42, `rgb(${250 * tone},${198 * tone},${212 * tone})`);
+      g.addColorStop(1, `rgb(${255 * tone},${231 * tone},${236 * tone})`);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.bezierCurveTo(-size * 0.62, -size * 0.35, -size * 0.48, -size * 1.02, -size * 0.10, -size);
+      ctx.lineTo(0, -size * 0.86);
+      ctx.lineTo(size * 0.10, -size);
+      ctx.bezierCurveTo(size * 0.48, -size * 1.02, size * 0.62, -size * 0.35, 0, 0);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.fillStyle = `rgb(${196 * tone},${70 * tone},${104 * tone})`;
+    ctx.beginPath();
+    ctx.arc(0, 0, size * 0.15, 0, tau);
+    ctx.fill();
+    ctx.fillStyle = `rgb(${255 * tone},${222 * tone},${132 * tone})`;
+    for (let i = 0; i < 7; i++) {
+      const a = tau * i / 7;
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * size * 0.32, Math.sin(a) * size * 0.32, size * 0.045, 0, tau);
+      ctx.fill();
+    }
+    ctx.restore();
+  };
+  inCell(1, () => {
+    for (let i = 0; i < 175; i++) {
+      const a = rand(0, tau), d = Math.sqrt(r()) * 202;
+      blossom(256 + Math.cos(a) * d, 256 + Math.sin(a) * d, rand(21, 35), rand(0, tau), 0.66 + 0.34 * Math.min(1, i / 120), rand(0.55, 1));
+    }
+  });
+
+  const leaf = (x, y, l, w, turn, c) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(turn);
+    ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(-w, -l * 0.3, -w * 0.8, -l * 0.8, 0, -l);
+    ctx.bezierCurveTo(w * 0.8, -l * 0.8, w, -l * 0.3, 0, 0);
+    ctx.fill();
+    ctx.strokeStyle = `rgb(${c[0] * 1.3 + 10},${c[1] * 1.2 + 10},${c[2] * 1.2 + 8})`;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, -l * 0.92);
+    ctx.stroke();
+    ctx.restore();
+  };
+  const leaves = (count, reach) => {
+    for (let i = 0; i < count; i++) {
+      const a = rand(0, tau), d = Math.sqrt(r()) * reach;
+      const lit = 0.50 + 0.50 * i / count + rand(-0.08, 0.06);
+      leaf(256 + Math.cos(a) * d, 256 + Math.sin(a) * d, rand(58, 96), rand(17, 28), a + Math.PI / 2 + rand(-0.8, 0.8),
+        [rand(74, 112) * lit, rand(136, 168) * lit, rand(48, 72) * lit]);
+    }
+  };
+  inCell(2, () => leaves(125, 150));
+  inCell(3, () => {
+    leaves(46, 150);
+    for (const [x, y, R, hue] of [[178, 184, 92, 0], [336, 214, 100, 1], [236, 344, 96, 2]]) {
+      for (let i = 0; i < 95; i++) {
+        const a = rand(0, tau), d = Math.sqrt(r()) * R;
+        const lit = 0.60 + 0.40 * (i / 95) - 0.12 * d / R;
+        const base = [[132, 156, 240], [170, 140, 232], [112, 178, 238]][hue].map((v) => (v + rand(-14, 22)) * lit);
+        ctx.fillStyle = `rgb(${base[0]},${base[1]},${base[2]})`;
+        const px = x + Math.cos(a) * d, py = y + Math.sin(a) * d, s = rand(8, 12), t = rand(0, tau);
+        for (let k = 0; k < 4; k++) {
+          ctx.beginPath();
+          ctx.arc(px + Math.cos(t + k * tau / 4) * s * 0.72, py + Math.sin(t + k * tau / 4) * s * 0.72, s * 0.72, 0, tau);
+          ctx.fill();
+        }
+        ctx.fillStyle = `rgb(${236 * lit},${238 * lit},${210 * lit})`;
+        ctx.beginPath();
+        ctx.arc(px, py, 2.6, 0, tau);
+        ctx.fill();
+      }
+    }
+  });
+
+  const img = ctx.getImageData(0, 0, 2 * S, 2 * S), px = img.data;
+  const under = [[52, 92, 56], [240, 190, 206], [70, 116, 46], [96, 122, 128]];
+  for (let y = 0, i = 0; y < 2 * S; y++) {
+    for (let x = 0; x < 2 * S; x++, i += 4) {
+      if (px[i + 3] > 24) continue;
+      const c = under[(x >= S ? 1 : 0) + (y >= S ? 2 : 0)];
+      px[i] = c[0]; px[i + 1] = c[1]; px[i + 2] = c[2];
+    }
+  }
+  const t = new THREE.DataTexture(new Uint8Array(px.buffer), 2 * S, 2 * S);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.anisotropy = 4;
+  t.needsUpdate = true;
+  return t;
+}

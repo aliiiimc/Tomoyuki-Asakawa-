@@ -15,7 +15,14 @@ import { createWeather } from './scene/weather.js';
 import { createLights } from './scene/lights.js';
 import { createPhotos } from './scene/photos.js';
 import { createRays } from './scene/rays.js';
-import { createTerrain, LANDMARKS } from './world/terrain.js';
+import { createLiving } from './scene/living.js';
+import { createClouds } from './render/clouds.js';
+import { createShadows } from './render/shadows.js';
+import { createMirror } from './render/mirror.js';
+import { createGovernor } from './render/governor.js';
+import { onLayers, MIRROR } from './render/layers.js';
+import { createMountains } from './world/mountains.js';
+import { createTerrain, terrainHeight, LANDMARKS } from './world/terrain.js';
 import { createFoliage } from './world/foliage.js';
 import { createHouse } from './world/house.js';
 import { createWayfinder } from './ui/wayfinder.js';
@@ -42,10 +49,13 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.NoToneMapping;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.15, 12000);
+const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.15, 16000);
 
-const sky = createSky({ lowPower });
-const ocean = createOcean({ lowPower });
+const clouds = createClouds(renderer, { lowPower });
+const mirror = createMirror(renderer, scene);
+const sky = createSky();
+const mountains = onLayers(createMountains(renderer, { lowPower }), MIRROR);
+const ocean = createOcean({ lowPower, mirror });
 const terrain = createTerrain({ lowPower });
 const foliage = createFoliage({ lowPower });
 const house = createHouse(PR);
@@ -53,27 +63,46 @@ const weather = createWeather(PR);
 const lights = createLights(PR);
 const photos = createPhotos();
 const rays = createRays({ lowPower });
+const living = createLiving({ lowPower });
 
 scene.add(
   sky,
   ocean,
+  mountains,
   terrain,
   foliage.group,
   house.group,
   weather.group,
   lights.group,
   photos.mesh,
-  rays.group
+  rays.group,
+  living.group
 );
+const shadows = createShadows(renderer, scene, { lowPower });
 
 const post = createPost(renderer, scene, camera, { lowPower });
-post.setSize(innerWidth, innerHeight, PR);
-
-addEventListener('resize', () => {
+let resolution = 1; // lowered by the governor when frames take too long
+function resize() {
+  const pr = PR * resolution;
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  renderer.setPixelRatio(pr);
   renderer.setSize(innerWidth, innerHeight);
-  post.setSize(innerWidth, innerHeight, PR);
+  post.setSize(innerWidth, innerHeight, pr);
+  const half = lowPower ? 0.35 : 0.5;
+  mirror.setSize(innerWidth * pr * half, innerHeight * pr * half);
+}
+resize();
+addEventListener('resize', resize);
+
+// Explicit quality in the URL is respected; otherwise fluidity comes first.
+const governor = createGovernor({
+  enabled: !params.has('quality') && !params.has('capture'),
+  onChange(level) {
+    resolution = [1, 0.85, 0.7, 0.58][level];
+    foliage.field.setDensity([1, 0.8, 0.55, 0.35][level]);
+    resize();
+  },
 });
 
 // ---------------------------------------------------------------- state
@@ -93,6 +122,18 @@ const tmpMood = newMood();
 const shot = { pos: new THREE.Vector3(), target: new THREE.Vector3(), fov: 42, roll: 0 };
 const shotTarget = { pos: new THREE.Vector3(), target: new THREE.Vector3(), fov: 42, roll: 0 };
 const camTarget = new THREE.Vector3();
+// Critically damped springs. An exponential follow starts at full speed; a
+// spring leaves and arrives gently, like a crane with real mass.
+const flight = { pos: new THREE.Vector3(), target: new THREE.Vector3(), fov: 0, roll: 0 };
+function spring(x, v, goal, omega, dt) {
+  const e = Math.exp(-omega * dt), d = x - goal, k = (v + omega * d) * dt;
+  return [goal + (d + k) * e, (v - omega * k) * e];
+}
+function springVec(p, v, goal, omega, dt) {
+  for (const a of ['x', 'y', 'z']) [p[a], v[a]] = spring(p[a], v[a], goal[a], omega, dt);
+}
+// Hand-held drift: incommensurable slow sines, never the same gesture twice.
+const sway = (t, s) => 0.5 * Math.sin(t * 0.137 + s * 5.1) + 0.32 * Math.sin(t * 0.291 + s * 2.3) + 0.18 * Math.sin(t * 0.613 + s * 9.7);
 
 const clock = createClock({
   videoId: VIDEO_ID,
@@ -413,6 +454,8 @@ function applyMood(m) {
   U.uMoonDir.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
   U.uMoonSize.value = m.moonSize;
   U.uMoonVisible.value = m.moonVisible;
+  U.uSun.value = m.sun;
+  U.uSunPower.value = m.sunPower;
   U.uCloudCover.value = m.cloudCover;
   U.uCloudDark.value = m.cloudDark;
   U.uCloudBreak.value = m.cloudBreak;
@@ -491,6 +534,9 @@ let wasUnder = false;
 let splash = 0;
 let noteTimer = 0;
 let firstFrame = true;
+let shadowed = false;
+let mirrorAge = 9;
+const mirrorGaze = new THREE.Quaternion(0, 0, 0, 0);
 let lastCut = -1;
 let snapCam = true;
 const lightsTexts = () => loadLights().map((l) => l.text);
@@ -509,7 +555,7 @@ function frame(now) {
   if (phase === 'intro') {
     copyMood(target, preset('cover'));
     target.glitter = 1.1;
-    target.vignette = 0.78;
+    target.vignette = 0.42;
     shotTarget.pos.set(...SHOTS.cover.pos);
     shotTarget.target.set(...SHOTS.cover.target);
     shotTarget.fov = SHOTS.cover.fov;
@@ -544,12 +590,24 @@ function frame(now) {
 
   // smoothing
   const km = snap ? 1 : 1 - Math.exp(-dt * (free ? 1.6 : 2.5));
-  const kc = snap || snapCam ? 1 : 1 - Math.exp(-dt * (free ? 0.9 : 2.0));
+  const kc = snap || snapCam ? 1 : 0;
   lerpMood(mood, copyMood(tmpMood, mood), target, km);
-  shot.pos.lerp(shotTarget.pos, kc);
-  shot.target.lerp(shotTarget.target, kc);
-  shot.fov += (shotTarget.fov - shot.fov) * kc;
-  shot.roll += (shotTarget.roll - shot.roll) * kc;
+  if (kc === 1) {
+    shot.pos.copy(shotTarget.pos);
+    shot.target.copy(shotTarget.target);
+    shot.fov = shotTarget.fov;
+    shot.roll = shotTarget.roll;
+    flight.pos.set(0, 0, 0);
+    flight.target.set(0, 0, 0);
+    flight.fov = flight.roll = 0;
+    if (snap) clouds.reset();
+  } else {
+    const omega = free ? 1.5 : 3.2;
+    springVec(shot.pos, flight.pos, shotTarget.pos, omega, dt);
+    springVec(shot.target, flight.target, shotTarget.target, omega, dt);
+    [shot.fov, flight.fov] = spring(shot.fov, flight.fov, shotTarget.fov, omega, dt);
+    [shot.roll, flight.roll] = spring(shot.roll, flight.roll, shotTarget.roll, omega, dt);
+  }
   snap = false;
   snapCam = false;
 
@@ -565,26 +623,34 @@ function frame(now) {
   } else {
     const drift = 1 + mood.waveHeight * 0.35;
     const isInterior = house.isInside(shot.pos);
-    const dScale = reducedMotion.matches ? 0 : isInterior ? 0.08 : 1.0;
+    // Near the ground a metre of drift is a stumble: the hand gets steadier.
+    const height = shot.pos.y - Math.max(0, terrainHeight(shot.pos.x, shot.pos.z));
+    const steady = THREE.MathUtils.clamp(Math.abs(height) / 9, 0.1, 1);
+    const dScale = reducedMotion.matches ? 0 : isInterior ? 0.08 : steady;
     camera.position.copy(shot.pos);
-    camera.position.x += Math.sin(elapsed * 0.071) * 1.1 * drift * dScale;
-    camera.position.y += Math.sin(elapsed * 0.113) * 0.4 * drift * dScale;
-    camera.position.z += Math.cos(elapsed * 0.053) * 0.9 * drift * dScale;
+    camera.position.x += sway(elapsed, 1) * 1.2 * drift * dScale;
+    camera.position.y += sway(elapsed, 2) * 0.45 * drift * dScale;
+    camera.position.z += sway(elapsed, 3) * 1.0 * drift * dScale;
     if (shot.pos.y > 0.6 && !isInterior) {
       const surf = waveHeightAt(camera.position.x, camera.position.z);
       const minY = surf + 1.1;
       if (camera.position.y < minY) camera.position.y += (minY - camera.position.y) * 0.85;
     }
+    if (!isInterior) camera.position.y = Math.max(camera.position.y, terrainHeight(camera.position.x, camera.position.z) + 0.4);
     camTarget.copy(shot.target);
-    camTarget.y += Math.sin(elapsed * 0.09) * 1.2 * dScale;
+    // Drift in angle rather than in metres: the same calm hand, near or far.
+    const reach = shot.pos.distanceTo(shot.target) * 0.0062 * dScale;
+    camTarget.x += sway(elapsed, 4) * reach;
+    camTarget.y += sway(elapsed, 5) * reach * 0.8;
     camera.lookAt(camTarget);
-    if (shot.roll) camera.rotateZ(THREE.MathUtils.degToRad(shot.roll));
+    camera.rotateZ(THREE.MathUtils.degToRad(shot.roll + sway(elapsed, 6) * 0.35 * dScale));
     if (Math.abs(camera.fov - shot.fov) > 0.01) {
       camera.fov = shot.fov;
       camera.updateProjectionMatrix();
     }
   }
   sky.position.copy(camera.position);
+  U.uEye.value.copy(camera.position);
 
   // --- underwater state & splash audio/FX
   const depth = waveHeightAt(camera.position.x, camera.position.z) - camera.position.y;
@@ -612,6 +678,8 @@ function frame(now) {
   lights.update(camera, mood, dt);
   photos.update(camera, mood, explore);
   rays.update(camera, mood);
+  living.update(mood);
+  mountains.visible = U.uUnderwater.value < 1;
 
   // --- automatic harp rings & generated harp
   if (phase !== 'intro' && !under) {
@@ -681,13 +749,27 @@ function frame(now) {
 
   post.apply(mood, {
     time: elapsed,
-    fade: phase === 'intro' ? 0.32 : 0,
+    fade: phase === 'intro' ? 0.06 : 0,
     splash: reducedMotion.matches ? 0 : splash,
     underwater: U.uUnderwater.value,
     flash: reducedMotion.matches ? 0 : flash,
     moonDir: U.uMoonDir.value,
   });
+  // The sky, the shadows and the reflection are ready before the frame is.
+  clouds.update();
+  if (U.uUnderwater.value < 1 || !shadowed) {
+    shadowed = true; // the maps must exist even for a first frame in the deep
+    shadows.update(camera.position);
+    // Every other frame is enough for a reflection, unless the gaze is turning.
+    const turned = 1 - Math.abs(mirrorGaze.dot(camera.quaternion)) > 2e-6;
+    if (camera.position.y > 0.05 && (turned || ++mirrorAge > 1)) {
+      mirrorAge = 0;
+      mirrorGaze.copy(camera.quaternion);
+      mirror.update(camera);
+    }
+  }
   post.render();
+  governor.tick(now);
 
   if (firstFrame) {
     firstFrame = false;
@@ -701,8 +783,9 @@ function frame(now) {
 setInterval(() => ui.refreshScore(), 1000);
 
 window.__tide = {
-  clock, U, mood, camera, lights, renderer, scene, player, post,
+  clock, U, mood, camera, lights, renderer, scene, player, post, governor, clouds, shadows, mirror,
   seek: (s) => (clock.seek(s), (snap = true)),
+  view: (o) => (Object.assign(forced, o), (snap = true)), // { shot, mood }
   explore: (on, place) => setExplore(on, place ? LANDMARKS.find((x) => x.id === place) : null),
 };
 

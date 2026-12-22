@@ -113,7 +113,7 @@ a { color: var(--ink); }
   display: grid;
   place-items: center;
   text-align: center;
-  background: radial-gradient(ellipse at 50% 55%, rgba(6, 9, 10, 0.25), rgba(6, 9, 10, 0.88) 75%);
+  background: radial-gradient(ellipse at 50% 55%, rgba(6, 10, 18, 0.50), rgba(6, 10, 18, 0.30) 55%, rgba(6, 10, 18, 0.55) 100%);
   transition: opacity 1.4s var(--ease);
   padding: 24px 16px;
 }
@@ -746,3 +746,8 @@ body.no-ui #crosshair, body.no-ui #titlecard, body.no-ui #whisper, body.no-ui #h
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; }
 }
+
+/* The welcome text now lies over a bright landscape. */
+#intro .intro-inner { text-shadow: 0 1px 14px rgba(4, 8, 16, 0.75), 0 0 3px rgba(4, 8, 16, 0.5); }
+#intro .kicker, #intro .jp, #intro .desc { color: rgba(238, 236, 228, 0.9); }
+#intro button:not(#btn-album) { background: rgba(8, 14, 24, 0.42); backdrop-filter: blur(6px); }

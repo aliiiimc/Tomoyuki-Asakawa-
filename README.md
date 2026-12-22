@@ -5,7 +5,8 @@
 Un hommage interactif à l'album **Endless Tide** de Tomoyuki Asakawa (朝川朋之).
 Une seule mer de nuit, rendue en direct avec Three.js, qui change d'âme au fil des
 huit morceaux. Le paysage est celui de la pochette : la colline en diagonale, les pins,
-la traînée de lumière.
+la traînée de lumière. Au large, un volcan enneigé répond à Hokusai ; au-dessus, de vrais
+nuages passent devant la lune ou le soleil, et la mer les reflète.
 
 Le concept complet (arc, partition visuelle, direction artistique) est dans
 [`docs/concept.md`](docs/concept.md).
@@ -28,6 +29,23 @@ npm run build
 
 Le dossier `dist/` est un site statique, à héberger n'importe où (GitHub Pages, Netlify…).
 Les tests de relief, de parcours et de collision se lancent avec `npm test`.
+
+## L'image
+
+Tout est calculé en direct, sans aucune image ni modèle importé :
+
+- **La mer** : houle en huit bandes, rides de vent au pixel, chemin de lumière physique,
+  reflets de l'île, des montagnes et des nuages, crêtes translucides, lagon et écume.
+- **Le ciel** : cumulus volumétriques et cirrus, halo, Voie lactée, étoile filante de temps
+  en temps. La lune devient soleil selon l'humeur (`sun`).
+- **Les montagnes** : un cône à la Fuji et des chaînes érodées, enneigées, noyées de brume
+  en bas, avec un horizon laissé ouvert sous la lumière.
+- **L'île** : ombres portées, herbe brin à brin où passent les rafales, pins *kuromatsu*
+  en plateaux, grand cerisier en fleur, hydrangéas, falaises, mouettes et pétales au vent.
+- **Le mouvement** : une caméra qui part et arrive en douceur, un regard et une foulée
+  amortis en mode Explore. Le réglage système « réduire les animations » est respecté.
+- **La fluidité d'abord** : si la machine peine, la résolution et la densité de l'herbe
+  baissent d'elles-mêmes (sauf si `quality` est imposé dans l'URL).
 
 ## L'expérience
 
@@ -90,14 +108,17 @@ regarder, et commandes à l'écran pour interagir, sauter ou plonger.
 | Fichier | Contenu |
 |---|---|
 | `src/world/terrain.js` | relief continu jusque sous l'eau, surface de collision, biomes, chemin *Michi* et points de repère |
-| `src/world/foliage.js`, `botany.js`, `coastalCraft.js` | pins, fleurs, jardin et balançoire, jetée, repères et collisions des décors |
+| `src/world/mountains.js` | le volcan et les chaînes à l'horizon |
+| `src/world/grassField.js` | l'herbe autour du regard |
+| `src/render/*` | nuages, ombres, reflets, adaptation à la machine |
+| `src/world/foliage.js`, `botany.js`, `coastalCraft.js` | pins, cerisier, fleurs, jardin et balançoire, jetée, repères et collisions des décors |
 | `src/world/house.js`, `atelier.js` | maison côtière, véranda, chambre et objets artisanaux |
 | `src/player/`, `src/ui/wayfinder.js` | marche et nage, souris/clavier/tactile, orientation et carte de l'île |
 | `src/data/tracks.js` | minutages, titres, textes, **partition** (humeurs, plans, murmures) |
-| `src/data/moods.js` | le vocabulaire des humeurs (couleurs, vagues, pluie, neige…) |
+| `src/data/moods.js` | le vocabulaire des humeurs (couleurs, soleil ou lune, nuages, vagues, pétales, pluie, neige…) |
 | `src/data/shots.js` | les plans de caméra sur l'île unifiée |
 | `src/data/content.js` | les textes de la section About |
-| `src/scene/*` | mer, écume et profondeur, ciel, météo, lumières, vie marine, photographies et rayons |
+| `src/scene/*` | mer, écume et profondeur, ciel, météo, lumières, vie marine, mouettes et pétales, photographies et rayons |
 | `src/post/post.js` | rendu impressionniste doux, bloom, grain, larmes, flou |
 | `src/audio/audio.js` | mer, harpe générée multi-gammes, filtre sous-marin et bruits de pas |
 

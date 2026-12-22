@@ -53,7 +53,7 @@ falaise, le contrechamp depuis la mer, le rase-mottes, la vue du dessus.
 
 **Trois souvenirs, loin de la mer** (leur météo suit l'humeur du moment : doré, pluie,
 neige, nuit) :
-- **le jardin** : une prairie fleurie, un grand arbre sur une butte, une balançoire vide ;
+- **le jardin** : une prairie fleurie, un grand cerisier en fleur sur une butte, une balançoire vide ;
 - **le chemin** (*michi*, 道) : une piste de campagne, des poteaux et leurs fils, la brume ;
 - **la chambre** : une fenêtre, des rideaux qui respirent, une chaise vide, la lumière (ou
   la pluie) sur la vitre.
@@ -67,7 +67,8 @@ les photographies du 6, le montage de tous les souvenirs dans le 7.
 - **Whistler**, *Nocturne: Blue and Silver* — palette bleu/argent/vert sombre, brume.
   Les *Nocturnes* de **Debussy** s'en inspirent.
 - **Debussy**, *La Mer* (1905) — la partition originale porte un détail de la *Grande Vague*
-  de **Hokusai**. La boucle : le Japon, la mer, la harpe, Asakawa.
+  de **Hokusai**. La boucle : le Japon, la mer, la harpe, Asakawa. D'où le volcan enneigé
+  au large, posé à côté du chemin de lumière et jamais dessus.
 - Rendu « peint » (filtre de Kuwahara), grain argentique, bloom doux, vignettage.
 - **La retenue** : moments forts (torrent du 3, vertige du 6), jamais d'esbroufe.
 

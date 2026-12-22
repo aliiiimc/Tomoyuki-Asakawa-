@@ -7,11 +7,16 @@ import { terrainHeight, smoothstep } from '../world/terrain.js';
 // the skiff and the vertex shader, including in unusually stormy passages.
 const bands = [
   // heading X/Z, wavelength (m), amplitude (m)
-  [0.18, 1, 66, 0.76],
-  [-0.54, 1, 37.8, 0.43],
-  [0.73, 1, 22.5, 0.26],
-  [-0.14, 1, 12.8, 0.145],
-  [1, 0.58, 7.5, 0.068],
+  // Close neighbours in length and heading beat against each other, which is
+  // what makes a real sea arrive in sets instead of in a regular corrugation.
+  [0.18, 1, 71, 0.62],
+  [-0.09, 1, 57, 0.40],
+  [-0.54, 1, 37.8, 0.36],
+  [0.73, 1, 23.5, 0.23],
+  [-0.31, 1, 16.4, 0.145],
+  [0.22, 1, 10.9, 0.100],
+  [1, 0.58, 7.5, 0.060],
+  [-0.77, 1, 5.1, 0.038],
 ].map(([x, z, length, amplitude], i) => {
   const k = 2 * Math.PI / length;
   const scale = k / Math.hypot(x, z);
@@ -36,8 +41,8 @@ export function waveHeightAt(x, z) {
   return (y * height + tremble) * (0.08 + 0.92 * deep) + swash * (1 - deep) * (0.04 + 0.04 * height);
 }
 
-const bounds = [-460, -100, 800, 450];
-const w = 512, h = 288;
+export const bounds = [-460, -100, 800, 450];
+export const w = 512, h = 288;
 let field;
 
 function readBed(i) {
@@ -164,54 +169,82 @@ export function createSeaGrid(lowPower) {
   return geo;
 }
 
-// Seamless detail atlas: signed slopes (RG), height (B) and bubble edges (A).
-// Mip filtering suppresses glittering when the view skims across the surface.
+// Seamless detail atlas: signed slopes (RG), height (B) and foam (A).
+// The slopes are a real, tileable spectrum: some fifty short waves with whole
+// numbers of cycles, fanned around the wind. Interpolated value noise has no
+// direction, and reads as hammered metal instead of water.
 export function createSeaDetail(lowPower) {
   const size = lowPower ? 128 : 256;
   const pixels = new Uint8Array(size * size * 4);
-  const height = new Float32Array(size * size);
   let seed = 199311;
   const random = () => ((seed = Math.imul(seed, 1664525) + 1013904223 | 0) >>> 0) / 4294967296;
-  for (let n = 4; n <= 64; n *= 2) {
-    const points = Float32Array.from({ length: n * n }, random);
-    const at = (x, y) => points[(y % n) * n + (x % n)];
-    const weight = 2 / n;
-    for (let j = 0; j < size; j++) {
-      const y = j * n / size, iy = Math.floor(y), dy = smoothstep(0, 1, y - iy);
-      for (let i = 0; i < size; i++) {
-        const x = i * n / size, ix = Math.floor(x), dx = smoothstep(0, 1, x - ix);
-        const lo = THREE.MathUtils.lerp(at(ix, iy), at(ix + 1, iy), dx);
-        const hi = THREE.MathUtils.lerp(at(ix, iy + 1), at(ix + 1, iy + 1), dx);
-        height[j * size + i] += weight * THREE.MathUtils.lerp(lo, hi, dy);
+  const height = new Float32Array(size * size);
+  const dx = new Float32Array(size * size), dy = new Float32Array(size * size);
+  const tau = Math.PI * 2;
+  const table = Float32Array.from({ length: size }, (_, i) => Math.sin(tau * i / size));
+  const quarter = size / 4;
+  for (let n = 0; n < (lowPower ? 34 : 54); n++) {
+    const k = 2.2 * Math.pow(lowPower ? 11 : 17, random());
+    const angle = Math.PI / 2 + (random() + random() + random() - 1.5) * 1.75;
+    const kx = Math.round(k * Math.cos(angle)), ky = Math.round(k * Math.sin(angle));
+    const len = Math.hypot(kx, ky);
+    if (!len) continue;
+    const slope = 1 / Math.pow(len, 0.32), amp = slope / len;
+    const phase = Math.floor(random() * size);
+    for (let y = 0, p = 0; y < size; y++) {
+      let i = (phase + ky * y) % size;
+      if (i < 0) i += size;
+      for (let x = 0; x < size; x++, p++) {
+        const s = table[i], c = table[(i + quarter) % size];
+        // A touch of second harmonic: narrow crests, wide troughs.
+        const g = slope * c * (1 + 0.75 * s);
+        height[p] += amp * (s + 0.375 * s * s);
+        dx[p] += g * kx / len;
+        dy[p] += g * ky / len;
+        i += kx;
+        if (i >= size) i -= size;
+        else if (i < 0) i += size;
       }
     }
   }
-  const n = 14;
-  const cells = Float32Array.from({ length: 2 * n * n }, random);
-  const at = (x, y) => height[((y + size) % size) * size + (x + size) % size];
-  const encode = s => THREE.MathUtils.clamp(Math.round(128 + s * size * 32), 0, 255);
-  for (let y = 0, p = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const u = x * n / size, v = y * n / size;
-      let a = 10, b = 10;
-      for (let j = Math.floor(v) - 1; j <= Math.floor(v) + 1; j++) {
-        for (let i = Math.floor(u) - 1; i <= Math.floor(u) + 1; i++) {
-          const idx = 2 * (((j + n) % n) * n + (i + n) % n);
-          const ds = (i + cells[idx] - u) ** 2 + (j + cells[idx + 1] - v) ** 2;
-          b = Math.min(b, Math.max(a, ds));
-          a = Math.min(a, ds);
+  const deviation = (a) => Math.sqrt(a.reduce((s, v) => s + v * v, 0) / a.length);
+  const mean = height.reduce((s, v) => s + v, 0) / height.length;
+  for (let i = 0; i < height.length; i++) height[i] -= mean;
+  const slopeScale = 128 / (3.2 * Math.hypot(deviation(dx), deviation(dy)) / Math.SQRT2);
+  const heightScale = 128 / (3.0 * deviation(height));
+
+  // Foam: rafts of bubbles of three sizes, open where the rafts drift apart.
+  const cells = [7, 15, 31].map((n) => [n, Float32Array.from({ length: 3 * n * n }, random)]);
+  const foam = (u, v) => {
+    let sum = 0;
+    cells.forEach(([n, pts], level) => {
+      const x = u * n, y = v * n;
+      let a = 9, b = 9, raft = 0;
+      for (let j = Math.floor(y) - 1; j <= Math.floor(y) + 1; j++) {
+        for (let i = Math.floor(x) - 1; i <= Math.floor(x) + 1; i++) {
+          const q = 3 * (((j + n) % n) * n + (i + n) % n);
+          const d = Math.hypot(i + pts[q] - x, j + pts[q + 1] - y);
+          if (d < a) { b = a; a = d; raft = pts[q + 2]; } else if (d < b) b = d;
         }
       }
-      pixels[p++] = encode(at(x + 1, y) - at(x - 1, y));
-      pixels[p++] = encode(at(x, y + 1) - at(x, y - 1));
-      pixels[p++] = Math.round(255 * at(x, y));
-      pixels[p++] = Math.round(255 * (1 - smoothstep(0.01, 0.24, Math.sqrt(b) - Math.sqrt(a))));
+      const rim = 1 - smoothstep(0.02, 0.34, b - a);
+      sum += [0.42, 0.34, 0.24][level] * (rim * 0.72 + 0.42 * raft * (1 - a));
+    });
+    return sum;
+  };
+  const byte = (v) => THREE.MathUtils.clamp(Math.round(v), 0, 255);
+  for (let y = 0, i = 0, p = 0; y < size; y++) {
+    for (let x = 0; x < size; x++, i++) {
+      pixels[p++] = byte(128 + dx[i] * slopeScale);
+      pixels[p++] = byte(128 + dy[i] * slopeScale);
+      pixels[p++] = byte(128 + height[i] * heightScale);
+      pixels[p++] = byte(255 * foam(x / size, y / size) * 1.25);
     }
   }
   const tex = new THREE.DataTexture(pixels, size, size);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.generateMipmaps = true;
-  tex.anisotropy = lowPower ? 1 : 2;
+  tex.anisotropy = lowPower ? 2 : 8;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
   tex.needsUpdate = true;

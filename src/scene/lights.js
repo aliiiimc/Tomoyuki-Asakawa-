@@ -42,7 +42,7 @@ void main(){
   vec3 p = uAnchor + vec3((aSeed.x - 0.5) * (60.0 + aSeed.z * 360.0), life * (6.0 + aSeed.z * 22.0), -30.0 - aSeed.z * 320.0);
   vec4 mv = viewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
-  gl_PointSize = size(1.4 + aSeed.w * 1.4, mv);
+  gl_PointSize = min(size(0.42 + aSeed.w * 0.5, mv), 9.0 * uPixelRatio);
   vA = uAmount * sin(life * 3.14159) * (1.0 - uUnderwater);
 }
 `;
@@ -54,7 +54,7 @@ void main(){
   p.y = mix(p.y, 0.0, life * life);
   vec4 mv = viewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
-  gl_PointSize = size(2.6 + aSeed.w * 1.6, mv);
+  gl_PointSize = size(1.7 + aSeed.w * 1.1, mv);
   vA = uAmount * smoothstep(0.0, 0.1, life) * smoothstep(1.0, 0.85, life) * (1.0 - uUnderwater);
 }
 `;
