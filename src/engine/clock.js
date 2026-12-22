@@ -34,6 +34,7 @@ export function createClock({ videoId, mountId, onEnded, onFallback, onStateChan
   let ready = false;
   let lastPoll = 0;
   let pendingSeek = null;
+  let volume = 100;
 
   function setPlaying(p) {
     if (playing === p) return;
@@ -57,7 +58,7 @@ export function createClock({ videoId, mountId, onEnded, onFallback, onStateChan
             onReady: () => {
               clearTimeout(failTimer);
               ready = true;
-              player.setVolume(100);
+              player.setVolume(volume);
               player.playVideo();
               resolve();
             },
@@ -137,6 +138,7 @@ export function createClock({ videoId, mountId, onEnded, onFallback, onStateChan
       playing ? this.pause() : this.play();
     },
     setVolume(v) {
+      volume = v;
       if (mode === 'album' && ready) player.setVolume(v);
     },
   };

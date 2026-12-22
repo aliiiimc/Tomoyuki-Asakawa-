@@ -38,8 +38,10 @@ Tout est calculé en direct, sans aucune image ni modèle importé :
   reflets de l'île, des montagnes et des nuages, crêtes translucides, lagon et écume.
 - **Le ciel** : cumulus volumétriques et cirrus, halo, Voie lactée, étoile filante de temps
   en temps. La lune devient soleil selon l'humeur (`sun`).
-- **Les montagnes** : un cône à la Fuji et des chaînes érodées, enneigées, noyées de brume
-  en bas, avec un horizon laissé ouvert sous la lumière.
+- **Les montagnes** : un cône à la Fuji et des chaînes sculptées par une vraie simulation
+  d'érosion (`npm run bake:mountains`, une trentaine de secondes, résultat livré avec le
+  site). Neige dans les couloirs, forêts sur les éperons, brume en bas, et un horizon
+  laissé ouvert sous la lumière.
 - **L'île** : ombres portées, herbe brin à brin où passent les rafales, pins *kuromatsu*
   en plateaux, grand cerisier en fleur, hydrangéas, falaises, mouettes et pétales au vent.
 - **Le mouvement** : une caméra qui part et arrive en douceur, un regard et une foulée
@@ -58,13 +60,15 @@ Tout est calculé en direct, sans aucune image ni modèle importé :
   on marche est celui que l'on voit. On peut suivre la carte dans **Places** (`P`),
   épingler une direction et rejoindre un lieu à pied, ou s'y rendre directement.
   `V` et le bouton de mode basculent entre **Explore** et **Cinema**.
-- **Drift without music** : une mer, des pas sur le sable/bois/herbe et une harpe
-  générés (Web Audio, gammes japonaises *yo*, *hirajōshi*, *insen*) remplacent l'album.
+- **Drift without music** : une mer, du vent, de la pluie, des pas sur le sable/bois/herbe
+  et une harpe générés (Web Audio, gammes japonaises *yo*, *hirajōshi*, *insen*) remplacent l'album.
 - **Interactions** : cliquer ou appuyer sur `R` pour créer un cercle de lumière et une
   note de harpe ; appuyer sur `E` près de la balançoire du jardin pour la pousser ou près
   de la chaise de la chambre pour contempler la mer par la fenêtre.
 - **Morceau 5, *Tayutai*** : une lumière s'approche. Maintenir le clic pour la garder…
   jusqu'à ce qu'il faille la laisser partir.
+- **Sound** (icône haut-parleur) : un curseur pour la harpe, la mer, le vent, la pluie et
+  les pas, plus l'album quand il joue. Le réglage est gardé dans le navigateur.
 - **Moods** : une boussole des six émotions (sombre, triste, profond, tourmenté,
   heureux, plein d'espoir) pour façonner le monde à la main.
 - **Score** : écouter et marquer « ici c'est tourmenté » à la seconde près. Exporter en
@@ -108,7 +112,8 @@ regarder, et commandes à l'écran pour interagir, sauter ou plonger.
 | Fichier | Contenu |
 |---|---|
 | `src/world/terrain.js` | relief continu jusque sous l'eau, surface de collision, biomes, chemin *Michi* et points de repère |
-| `src/world/mountains.js` | le volcan et les chaînes à l'horizon |
+| `src/world/mountains.js` | le volcan et les chaînes à l'horizon : roche, neige, forêts, lumière |
+| `tools/bake-mountains.mjs` | l'érosion qui sculpte ces chaînes ; écrit `src/data/ranges.js` |
 | `src/world/grassField.js` | l'herbe autour du regard |
 | `src/render/*` | nuages, ombres, reflets, adaptation à la machine |
 | `src/world/foliage.js`, `botany.js`, `coastalCraft.js` | pins, cerisier, fleurs, jardin et balançoire, jetée, repères et collisions des décors |
@@ -120,7 +125,8 @@ regarder, et commandes à l'écran pour interagir, sauter ou plonger.
 | `src/data/content.js` | les textes de la section About |
 | `src/scene/*` | mer, écume et profondeur, ciel, météo, lumières, vie marine, mouettes et pétales, photographies et rayons |
 | `src/post/post.js` | rendu impressionniste doux, bloom, grain, larmes, flou |
-| `src/audio/audio.js` | mer, harpe générée multi-gammes, filtre sous-marin et bruits de pas |
+| `src/audio/mix.js` | les curseurs du panneau Sound et leurs valeurs par défaut |
+| `src/audio/audio.js` | mer, vent, pluie, harpe générée multi-gammes, filtre sous-marin et bruits de pas |
 
 ## Crédits
 

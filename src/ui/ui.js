@@ -2,6 +2,7 @@ import { TRACKS, ROMAN, ALBUM_END, fmtTime, trackAt } from '../data/tracks.js';
 import { ABOUT } from '../data/content.js';
 import { PRESETS, COMPASS, SCORE_PALETTE } from '../data/moods.js';
 import { LANDMARKS } from '../world/terrain.js';
+import { CHANNELS } from '../audio/mix.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -26,7 +27,7 @@ function saveLights(l) {
 
 export function createUI(h) {
   // h: handlers { onSeek, onToggle, onPanel(name|null), onCompass(weights), getTime, getScore, setScore,
-  //               currentMood, onRelease(text), onAgain, onSound, onFull, onToggleMode, onTravel }
+  //               currentMood, onRelease(text), onAgain, onSound, getMix, onMix, onMixHeard, onMixReset, onFull, onToggleMode, onTravel }
   const mat = $('#mat');
   const voidEl = $('#void');
   const coverText = $('#cover-text');
@@ -174,7 +175,51 @@ export function createUI(h) {
   const playBtn = $('#btn-play');
   playBtn.addEventListener('click', () => h.onToggle());
   modeBtn?.addEventListener('click', () => h.onToggleMode && h.onToggleMode());
-  $('#btn-sound').addEventListener('click', () => h.onSound());
+
+  // ---------------- sound: a small mixing desk above its button
+  const soundBtn = $('#btn-sound');
+  const mixer = $('#mixer');
+  function renderMixer() {
+    const { mix, on, album, quiet } = h.getMix();
+    mixer.innerHTML = `<header><h2>Sound</h2>
+        <button class="switch" role="switch" aria-checked="${on}" aria-label="Harp and coast sounds"><i></i></button></header>
+      ${CHANNELS.filter((c) => c.id !== 'album' || album).map((c) => `<label><span>${c.label}</span>
+        <input type="range" min="0" max="100" step="1" value="${mix[c.id]}" data-mix="${c.id}" style="--v:${mix[c.id]}%" aria-label="${c.label} volume">
+        <output>${mix[c.id]}</output></label>`).join('')}
+      <footer><small>${album ? (quiet ? 'The coast is quiet under the album. Move Sea or Wind to hear it.' : '') : 'Wind and rain follow the weather.'}</small>
+        <button class="reset">Reset</button></footer>`;
+    mixer.classList.toggle('off', !on);
+  }
+  function showMixer(on) {
+    if (on) renderMixer();
+    mixer.hidden = !on;
+    soundBtn.setAttribute('aria-expanded', String(on));
+    document.body.classList.toggle('mixing', on);
+  }
+  soundBtn.addEventListener('click', () => showMixer(mixer.hidden));
+  mixer.addEventListener('input', (e) => {
+    const { mix: id } = e.target.dataset, value = Number(e.target.value);
+    e.target.style.setProperty('--v', value + '%');
+    e.target.nextElementSibling.textContent = value;
+    h.onMix(id, value);
+    const { on } = h.getMix();
+    mixer.classList.toggle('off', !on);
+    $('.switch', mixer).setAttribute('aria-checked', on);
+  });
+  mixer.addEventListener('change', (e) => h.onMixHeard(e.target.dataset.mix));
+  // Give the keys back to the walker once a slider has been let go.
+  mixer.addEventListener('pointerup', (e) => e.target.matches('input') && setTimeout(() => e.target.blur()));
+  mixer.addEventListener('click', (e) => {
+    const action = e.target.closest('button');
+    if (!action) return;
+    const name = action.className;
+    name === 'reset' ? h.onMixReset() : h.onSound();
+    renderMixer();
+    $('.' + name, mixer).focus({ preventScroll: true });
+  });
+  document.addEventListener('pointerdown', (e) => {
+    if (!mixer.hidden && !e.target.closest('#mixer, #btn-sound')) showMixer(false);
+  });
   $('#btn-full').addEventListener('click', () => h.onFull());
   const extras = $('#btn-extras');
   const hideExtras = () => extras.setAttribute('aria-expanded', 'false');
@@ -183,6 +228,10 @@ export function createUI(h) {
   });
   document.addEventListener('click', e => { if (e.target !== extras) hideExtras(); });
   document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !mixer.hidden) {
+      showMixer(false);
+      soundBtn.focus();
+    }
     if (e.key === 'Escape' && extras.getAttribute('aria-expanded') === 'true') {
       hideExtras();
       extras.focus();
@@ -210,7 +259,7 @@ export function createUI(h) {
     document.body.classList.remove('idle');
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
-      if (!panel.classList.contains('open')) document.body.classList.add('idle');
+      if (!panel.classList.contains('open') && mixer.hidden) document.body.classList.add('idle');
     }, 3800);
   }
   ['pointermove', 'pointerdown', 'keydown', 'wheel'].forEach((ev) => addEventListener(ev, wake, { passive: true }));
@@ -227,6 +276,7 @@ export function createUI(h) {
     if (!current) previousFocus = document.activeElement;
     if (extras.getAttribute('aria-expanded') === 'true') previousFocus = extras;
     hideExtras();
+    showMixer(false);
     current = name;
     toastEl.classList.remove('on');
     panel.inert = false;
@@ -368,7 +418,7 @@ export function createUI(h) {
       <h3>Keep it</h3>
       <div class="btn-row">
         <button class="btn" id="sc-copy">Copy as JSON</button>
-        <button class="btn" id="sc-export">Download</button>
+        ${window.__NO_EMBED ? '' : '<button class="btn" id="sc-export">Download</button>'}
         <label class="btn" style="cursor:pointer">Import<input type="file" accept="application/json" id="sc-import" hidden></label>
       </div>
       <p class="muted">Your score is saved in this browser. Copy it to share your reading of the album, or to bake it into the site.</p>`;
@@ -411,10 +461,10 @@ export function createUI(h) {
         await navigator.clipboard.writeText(json());
         toast('Score copied');
       } catch {
-        toast('Copy failed: use Download instead');
+        toast('The browser refused to copy');
       }
     });
-    $('#sc-export', body).addEventListener('click', () => {
+    $('#sc-export', body)?.addEventListener('click', () => {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([json()], { type: 'application/json' }));
       a.download = 'endless-tide-score.json';
@@ -500,7 +550,7 @@ export function createUI(h) {
       end.classList.toggle('on', on);
     },
     setSoundButton(on) {
-      $('#btn-sound').classList.toggle('off', !on);
+      soundBtn.classList.toggle('off', !on);
     },
     setMode(explore) {
       document.body.classList.toggle('explore', explore);

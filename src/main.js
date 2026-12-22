@@ -29,6 +29,7 @@ import { createWayfinder } from './ui/wayfinder.js';
 import { createPlayerController } from './player/controller.js';
 import { createPost } from './post/post.js';
 import { createAudio } from './audio/audio.js';
+import { CHANNELS, DEFAULT_MIX, loadMix, saveMix } from './audio/mix.js';
 import { createUI, loadLights } from './ui/ui.js';
 
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -106,7 +107,8 @@ const governor = createGovernor({
 });
 
 // ---------------------------------------------------------------- state
-const audio = createAudio();
+const mix = loadMix();
+const audio = createAudio(mix);
 let phase = 'intro'; // intro | journey | end
 let free = false;    // the Moods compass is driving the mood
 let explore = false; // first-person free exploration mode
@@ -242,12 +244,28 @@ const ui = createUI({
     if (generatedSound) [0.3, 0.45, 0.6].forEach((h, i) => setTimeout(() => audio.pluck(h, 0.5), i * 260));
   },
   onAgain: () => restartFromEnd(true),
-  onSound: () => {
-    generatedSound = !generatedSound;
-    audio.setMuted(!generatedSound);
-    if (clock.mode === 'drift' && phase !== 'intro') audio.setSea(generatedSound);
-    ui.setSoundButton(generatedSound);
-    ui.toast(generatedSound ? 'Generated sea & harp: on' : 'Generated sea & harp: off');
+  onSound: () => setSound(!generatedSound),
+  getMix: () => ({ mix, on: generatedSound, album: clock.mode === 'album', quiet: clock.mode === 'album' && !audio.seaOn }),
+  onMix: (id, value) => {
+    if (id === 'album') {
+      mix.album = value;
+      clock.setVolume(value);
+    } else {
+      audio.setLevel(id, value);
+      if (!generatedSound && value > 0) setSound(true);
+      // Under the recording the coast stays silent until it is asked for.
+      if (!audio.seaOn && value > 0 && CHANNELS.find((c) => c.id === id).ambient) audio.setSea(true);
+    }
+    saveMix(mix);
+  },
+  onMixHeard: (id) => {
+    if (id === 'harp') audio.pluck(0.45, 0.6);
+    if (id === 'steps') [0, 420].forEach((ms) => setTimeout(() => audio.playStep('sand', 0.8), ms));
+  },
+  onMixReset: () => {
+    for (const { id } of CHANNELS) id === 'album' ? clock.setVolume(DEFAULT_MIX.album) : audio.setLevel(id, DEFAULT_MIX[id]);
+    Object.assign(mix, DEFAULT_MIX);
+    saveMix(mix);
   },
   onFull: () => {
     if (document.fullscreenElement) document.exitFullscreen();
@@ -259,6 +277,13 @@ const ui = createUI({
     ui.toast(`${lm.label} · ${lm.jp}`, 2400);
   },
 });
+
+function setSound(on) {
+  generatedSound = on;
+  audio.setMuted(!on);
+  if (clock.mode === 'drift' && phase !== 'intro') audio.setSea(on);
+  ui.setSoundButton(on);
+}
 
 function toggleMode() {
   if (ui.panel) ui.closePanel();
@@ -281,6 +306,7 @@ function begin(withAlbum, fromT = 0, startExplore = false) {
   ui.showHud(true);
   if (withAlbum) {
     ui.showYT(true);
+    clock.setVolume(mix.album);
     clock.startAlbum(fromT);
     setTimeout(() => {
       if (clock.mode === 'album' && !clock.playing) ui.toast('Waiting for the album…', 4000);
@@ -668,6 +694,13 @@ function frame(now) {
   U.uDepth.value = Math.max(0, depth);
   audio.setUnderwater(under);
   audio.setMoodScale(mood);
+  // The same slow fronts that cross the grass, heard from where one stands.
+  audio.setAir({
+    blow: mood.wind,
+    gust: THREE.MathUtils.smoothstep(sway(elapsed * 2.1, 1) + 0.5 * sway(elapsed * 5.3, 4), -0.7, 1.0),
+    fall: mood.rain,
+    indoors: house.isInside(camera.position),
+  });
 
   // --- uniforms & living world updates
   camera.getWorldDirection(fwd);

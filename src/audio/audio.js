@@ -1,9 +1,12 @@
 // Generated soundscape:
 // - Swelling ocean waves (filtered brown noise)
+// - Wind in gusts and steady rain, following the mood on screen
 // - Plucked harp string (Karplus-Strong) with harmonically evolving Japanese scales
 //   (yo for spring/hope, hirajoshi for memory/autumn/abyss, crystalline winter)
 // - Smooth underwater low-pass absorption & surface plunge
 // - Subtle procedural footsteps tailored to sand, grass, wood, rock, and water wading
+
+import { gainOf } from './mix.js';
 
 const SCALES = {
   yo: [0, 2, 5, 7, 9],         // bright open Japanese pentatonic (Spring / Hope / Winter)
@@ -12,11 +15,13 @@ const SCALES = {
 };
 const BASE_HZ = 146.83; // D3
 
-export function createAudio() {
+export function createAudio(mix) {
   let ctx = null;
-  let master, worldBus, underFilter, seaGain, seaFilter, harpBus, reverb, stepBus;
+  let master, worldBus, underFilter, seaGain, seaFilter, harpBus, reverb, stepBus, wind, rain;
+  const faders = {}; // one gain per slider
   let noiseBuf = null;
   let seaOn = false;
+  let lastAir = 0;
   let swellTimer = null;
   let isUnder = false;
   let scaleName = 'yo';
@@ -26,7 +31,14 @@ export function createAudio() {
     ctx = new (window.AudioContext || window.webkitAudioContext)();
     master = ctx.createGain();
     master.gain.value = 0.9;
-    master.connect(ctx.destination);
+    // Everything turned up at once must still not crackle.
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -9;
+    limiter.knee.value = 8;
+    limiter.ratio.value = 12;
+    limiter.attack.value = 0.004;
+    limiter.release.value = 0.22;
+    master.connect(limiter).connect(ctx.destination);
 
     // Master underwater absorption filter
     underFilter = ctx.createBiquadFilter();
@@ -54,12 +66,18 @@ export function createAudio() {
 
     harpBus = ctx.createGain();
     harpBus.gain.value = 0.32;
-    harpBus.connect(worldBus);
-    harpBus.connect(reverb);
+    for (const id of ['harp', 'sea', 'wind', 'rain', 'steps']) {
+      faders[id] = ctx.createGain();
+      faders[id].gain.value = gainOf(mix[id]);
+      faders[id].connect(worldBus);
+    }
+    harpBus.connect(faders.harp);
+    faders.harp.connect(reverb);
+    faders.sea.connect(reverb);
 
     stepBus = ctx.createGain();
     stepBus.gain.value = 0.16;
-    stepBus.connect(worldBus);
+    stepBus.connect(faders.steps);
 
     // Short white noise buffer for footsteps & water splash
     const slen = Math.floor(ctx.sampleRate * 0.6);
@@ -88,10 +106,81 @@ export function createAudio() {
     seaFilter.Q.value = 0.4;
     seaGain = ctx.createGain();
     seaGain.gain.value = 0;
-    src.connect(seaFilter).connect(seaGain).connect(worldBus);
-    seaGain.connect(reverb);
+    src.connect(seaFilter).connect(seaGain).connect(faders.sea);
     src.start();
+    makeAir();
     return ctx;
+  }
+
+  function band(source, type, frequency, Q, level, out) {
+    const filter = ctx.createBiquadFilter();
+    filter.type = type;
+    filter.frequency.value = frequency;
+    filter.Q.value = Q;
+    const gain = ctx.createGain();
+    gain.gain.value = level;
+    source.connect(filter).connect(gain).connect(out);
+    return { filter, gain };
+  }
+
+  // Wind: a low breath, and above it a hollow note that climbs with each gust.
+  // Rain: a wide hiss, and the darker patter of drops on leaves and roof.
+  function makeAir() {
+    const len = ctx.sampleRate * 7;
+    const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = buf.getChannelData(ch);
+      let a = 0, b = 0, c = 0;
+      for (let i = 0; i < len; i++) {
+        const w = Math.random() * 2 - 1;
+        a = 0.997 * a + 0.0297 * w;
+        b = 0.963 * b + 0.0741 * w;
+        c = 0.57 * c + 0.2527 * w;
+        d[i] = (a + b + c + 0.18 * w) * 0.5;
+      }
+      // The end melts into the beginning, so the loop is never heard.
+      const fade = Math.floor(ctx.sampleRate * 0.25);
+      for (let i = 0; i < fade; i++) {
+        const t = i / fade;
+        d[len - fade + i] = d[len - fade + i] * Math.cos(t * Math.PI / 2) + d[i] * Math.sin(t * Math.PI / 2);
+      }
+      d.copyWithin(0, fade);
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = buf;
+    source.loop = true;
+    source.loopEnd = 7 - 0.25;
+    const windOut = ctx.createGain(), rainOut = ctx.createGain();
+    windOut.gain.value = rainOut.gain.value = 0;
+    windOut.connect(faders.wind);
+    rainOut.connect(faders.rain);
+    wind = {
+      out: windOut,
+      breath: band(source, 'lowpass', 260, 0.3, 0.75, windOut),
+      note: band(source, 'bandpass', 480, 2.4, 0.5, windOut),
+      leaves: band(source, 'bandpass', 2600, 0.6, 0.1, windOut),
+    };
+    rain = {
+      out: rainOut,
+      hiss: band(source, 'highpass', 2400, 0.4, 0.9, rainOut),
+      patter: band(source, 'bandpass', 900, 0.7, 0.35, rainOut),
+    };
+    source.start();
+  }
+
+  /** Once per frame: how hard it blows and rains, from 0 to 1. */
+  function setAir({ blow, gust, fall, indoors }) {
+    if (!ctx || ctx.currentTime - lastAir < 0.12) return;
+    lastAir = ctx.currentTime;
+    const to = (param, value, time = 0.5) => param.setTargetAtTime(value, lastAir, time);
+    const force = seaOn ? (0.07 + 0.65 * blow) * (0.35 + 0.95 * gust) : 0;
+    to(wind.out.gain, force * (indoors ? 0.4 : 1), 0.7);
+    to(wind.note.filter.frequency, 330 + 420 * gust * (0.4 + blow), 0.9);
+    to(wind.note.gain.gain, 0.22 + 0.5 * gust * blow, 0.8);
+    to(wind.leaves.gain.gain, indoors ? 0 : 0.05 + 0.2 * gust, 0.6);
+    to(rain.out.gain, seaOn ? 0.34 * fall : 0, 0.9);
+    to(rain.hiss.gain.gain, indoors ? 0.18 : 0.9);
+    to(rain.patter.gain.gain, indoors ? 0.7 : 0.35);
   }
 
   function swell() {
@@ -258,6 +347,11 @@ export function createAudio() {
       if (ctx.state === 'suspended') ctx.resume();
     },
     setSea,
+    setAir,
+    setLevel(id, value) {
+      mix[id] = value;
+      if (faders[id]) faders[id].gain.setTargetAtTime(gainOf(value), ctx.currentTime, 0.06);
+    },
     get seaOn() {
       return seaOn;
     },

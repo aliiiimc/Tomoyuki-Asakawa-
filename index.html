@@ -74,6 +74,7 @@
     <div id="yt-wrap" title="The album, via YouTube"><div id="yt"></div></div>
 
     <div id="hud" inert>
+      <section id="mixer" aria-label="Sound" hidden></section>
       <div class="hud-row">
         <button id="btn-play" class="icon" aria-label="Play / pause">
           <svg viewBox="0 0 24 24" class="i-pause"><rect x="6" y="5" width="4" height="14" /><rect x="14" y="5" width="4" height="14" /></svg>
@@ -88,14 +89,14 @@
           <button id="btn-mode" class="mode-pill" title="Switch between Explore and Cinema (V)">Explore</button>
           <button data-panel="places">Places</button>
           <button data-panel="moods">Moods</button>
+          <button id="btn-sound" class="icon" aria-label="Sound settings" title="Sound" aria-controls="mixer" aria-expanded="false">
+            <svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.4L12 18.6V5.4L7.4 9.5Z" stroke="none" /><path class="waves" d="M15 9.2a4 4 0 0 1 0 5.6M17.6 6.6a7.6 7.6 0 0 1 0 10.8" fill="none" stroke-width="1.6" stroke-linecap="round" /><path class="mute" d="m15.5 9.5 5 5m0-5-5 5" fill="none" stroke-width="1.6" stroke-linecap="round" /></svg>
+          </button>
           <button id="btn-extras" aria-label="More controls" aria-controls="hud-extras" aria-expanded="false">···</button>
           <div id="hud-extras">
             <button data-panel="score">Score</button>
             <button data-panel="tide">Leave your tide</button>
             <button data-panel="about">About</button>
-            <button id="btn-sound" class="icon" aria-label="Sea ambience">
-              <svg viewBox="0 0 24 24"><path d="M3 14c2 0 2-2 4.5-2S10 14 12 14s2.5-2 4.5-2S19 14 21 14" fill="none" stroke-width="1.6" /><path d="M3 18c2 0 2-2 4.5-2S10 18 12 18s2.5-2 4.5-2S19 18 21 18" fill="none" stroke-width="1.6" opacity=".5" /></svg>
-            </button>
             <button id="btn-full" class="icon" aria-label="Fullscreen">
               <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke-width="1.6" /></svg>
             </button>
