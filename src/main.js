@@ -656,7 +656,8 @@ function frame(now) {
   const depth = waveHeightAt(camera.position.x, camera.position.z) - camera.position.y;
   const under = depth > (wasUnder ? -0.08 : 0.08);
   if (explore) wayfinder.update(depth);
-  if (firstFrame) wasUnder = under;
+  // Only a real plunge splashes, not a cut to another shot or a jump in time.
+  if (firstFrame || kc === 1) wasUnder = under;
   if (under !== wasUnder && phase !== 'intro') {
     splash = 1;
     if (generatedSound) audio.playSplash();

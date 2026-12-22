@@ -147,7 +147,7 @@ export function canopy(items, kind, lowPower) {
         // Kuromatsu: a deep blue-green that only turns to moss where light lands.
         albedo = mix(albedo, albedo * mix(vec3(.40,.50,.52), vec3(.78,.76,.62), vLight*vLight), uConifer);
         albedo *= .52 + .56*vLight;
-        albedo = mix(albedo, vec3(.82,.87,.93), uSnow*smoothstep(.22,.80,n.y)*(1. - .55*blossom)*.90);
+        albedo = mix(albedo, vec3(.82,.87,.93), uSnow*smoothstep(.22,.80,n.y)*(1. - .55*blossom)*.90*smoothstep(.35,.8,thin));
         vec3 col = painterlyLight(albedo,n,V,.85,thin*mix(.70 + .25*blossom,.42,uConifer),vLight);
         // From the sea the hill must stay what it is on the cover: a silhouette.
         col = mix(col,uLand*.75,uConifer*smoothstep(30.,120.,distance(cameraPosition,vWorld))*.30*(1. - .7*uSun));
