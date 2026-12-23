@@ -42,6 +42,7 @@ a { color: var(--ink); }
   height: 100vh;
   display: block;
   touch-action: none;
+  transform-origin: 0 0;
 }
 
 /* ---------------- cover */
@@ -408,18 +409,30 @@ input:focus { outline: none; border-color: var(--ink-dim); }
   position: fixed;
   left: 0;
   right: 0;
-  bottom: 9vh;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   text-align: center;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: opacity 2.5s var(--ease);
-  padding: 0 16px;
+  transition: opacity 2.5s 1.6s var(--ease);
+  padding: 0 16px max(8px, env(safe-area-inset-bottom));
 }
 #end.on { opacity: 1; visibility: visible; pointer-events: auto; }
-.end-line { font-style: italic; font-size: clamp(1.2rem, 2.4vw, 1.7rem); line-height: 1.5; color: var(--mat-ink); margin-bottom: 1.4rem; }
-#end .choices button { border-color: rgba(42, 43, 41, 0.35); color: var(--mat-ink); }
-#end .choices button.primary { background: #1f201e; color: var(--mat); }
+.end-line { font-style: italic; font-size: clamp(1.2rem, 2.4vw, 1.7rem); line-height: 1.4; color: #ece7da; margin: 0 0 1.1rem; }
+#end .choices { gap: 10px 12px; }
+#end .choices button { color: #ece7da; border-color: rgba(236, 231, 218, .3); }
+#end .choices button.primary { background: var(--mat); border-color: var(--mat); color: #1f201e; }
+#end .choices .quiet { border-color: transparent; padding-inline: 12px; color: #b9b8ae; }
+#end .choices .quiet:hover { color: #fff; }
+@media (max-width: 720px) {
+  #end .choices { display: grid; grid-template-columns: auto auto; justify-content: center; }
+  #end .choices .primary, #end #btn-end-album { grid-column: 1 / -1; justify-self: center; min-width: 220px; }
+  #end #btn-end-explore { grid-column: 1 / -1; justify-self: center; }
+}
 
 #toast {
   position: fixed;
@@ -956,3 +969,12 @@ body.no-ui #invite { display: none !important; }
   #intro .desc { margin-bottom: 1rem; min-height: 0; }
   #intro .note { margin-top: .8rem; }
 }
+
+/* Seated: "Stand up" drops to the bottom, then all but disappears. */
+#interact-prompt.settled {
+  top: auto !important;
+  bottom: calc(118px + env(safe-area-inset-bottom));
+  animation: settle 5s 1.5s both;
+}
+#interact-prompt.settled:hover, #interact-prompt.settled:focus-visible { animation: none; }
+@keyframes settle { 0%, 40% { opacity: 1; } 100% { opacity: 0.34; } }

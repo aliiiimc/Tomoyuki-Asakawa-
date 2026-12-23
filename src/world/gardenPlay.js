@@ -79,7 +79,7 @@ export function gardenPlay({ boat, hammock, harp, life }) {
       kind: 'hammock', at: verandaWorld(0.3, 0, -0.5), reach: 2.1,
       seat: {
         enter: () => ({ yaw: VERANDA.rotY + 0.52, pitch: 0.06 }),
-        eye: (out) => { const s = hammock.rotation.x; return out.copy(verandaWorld(0.95, 0.98, -1.5 + 0.9 * s)); },
+        eye: (out) => { const s = hammock.rotation.x; return out.copy(verandaWorld(0.95, 1.09, -1.5 + 0.9 * s)); },
         roll: () => 0.10 + hammock.rotation.x * 0.8,
       },
     },
@@ -160,7 +160,7 @@ export function gardenPlay({ boat, hammock, harp, life }) {
         const e = 1 - (1 - carrying) ** 3;
         spot.set(0.235, -0.36 - 0.35 * (1 - e) + 0.004 * Math.sin(t * 1.4), -0.62).applyQuaternion(camera.quaternion);
         hand.position.copy(camera.position).add(spot);
-        hand.quaternion.copy(camera.quaternion).multiply(tilt.setFromEuler(new THREE.Euler(-0.42 + 0.02 * Math.sin(t * 1.1), 0.4, -0.22)));
+        hand.quaternion.copy(camera.quaternion).multiply(tilt.setFromEuler(new THREE.Euler(0.30 + 0.02 * Math.sin(t * 1.1), 0.4, -0.20)));
         hand.scale.setScalar(0.62);
       }
       for (const f of afloat) if (f.mesh.visible) {

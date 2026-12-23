@@ -122,6 +122,7 @@ let compass = null;
 let resumeAfterFree = false;
 let generatedSound = true;
 let snap = true;
+let rest = 0; // how far the sleeve has settled at the end
 let journeyAge = 0;
 
 const mood = newMood();
@@ -954,7 +955,8 @@ function frame(now) {
     coverVis = 1;
     coverOpen = 0;
   }
-  ui.setCover(coverVis, coverOpen);
+  rest = phase === 'end' ? Math.min(1, rest + dt / 3.2) : 0;
+  ui.setCover(coverVis, coverOpen, rest);
 
   // --- text overlays
   if (phase === 'journey' && !free && !explore) {

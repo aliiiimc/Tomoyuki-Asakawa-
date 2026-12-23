@@ -51,6 +51,15 @@ float rippleSlope(vec2 p, float dist, inout vec2 slope){
     if (age > 0.0 && age < 9.5){
       vec2 dv = p - r.xy;
       if (dot(dv, dv) < 3600.0) {
+        // In the lagoon a stone's throw is enough: a slow train of fine rings.
+        if (r.x > 88.0 && r.y > 40.0 && r.y < 126.0) {
+          float run = length(dv) - age * 1.35, env = run / (0.30 + age * 0.13);
+          env = exp(-env * env) * (1.0 - age / 9.5) * r.w;
+          float wave = run * 9.5;
+          slope += normalize(dv + 1e-4) * env * cos(wave) * 0.20;
+          glow += env * 0.22 * smoothstep(0.2, 1.0, sin(wave));
+          continue;
+        }
         float dr = (length(dv) - age * 4.8) / (0.34 + age * 0.21);
         float ring = exp(-dr * dr) * (1.0 - age / 9.5) * r.w;
         slope += normalize(dv + 1e-4) * ring * dr * 0.24;

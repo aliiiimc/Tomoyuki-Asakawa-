@@ -350,15 +350,15 @@ const POSY = [
 export function bouquetGeometry() {
   const m = modeller(77);
   for (let i = 0; i < 19; i++) {
-    const a = i * 2.39996, r = 0.155 * Math.sqrt(i / 19), h = 0.36 - r * r * 3.4 + 0.02 * Math.sin(i * 5), [type, s, c] = POSY[i % POSY.length];
+    const a = i * 2.39996, r = 0.155 * Math.sqrt(i / 19), h = 0.425 - r * r * 2.6 + 0.02 * Math.sin(i * 5), [type, s, c] = POSY[i % POSY.length];
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     m.ink([0.09, 0.19, 0.06], PETAL).tube([[x * 0.12, -0.06, z * 0.12], [x * 0.6, h * 0.55, z * 0.6], [x, h, z]], 0.0035, 0.003, 4, 4);
-    bloom(m, type, x, h, z, s, c, i, 0.9 * r / 0.155 * 0.5);
+    bloom(m, type, x * 1.12, h, z * 1.12, s * 1.22, c.map((v) => v * 0.56), i, 0.9 * r / 0.155 * 0.6);
   }
   m.ink([0.10, 0.24, 0.08], PETAL, { jitter: 0.2 });
-  for (let i = 0; i < 16; i++) m.at(0, 0.12, 0, () => m.sheet(2, 4, (u, v) => [(u - 0.5) * 0.075 * Math.sin(v * 3.0 + 0.1), v * 0.24, 0.05 + 0.15 * v + 0.05 * v * v]), { ry: i * 2.4 });
+  for (let i = 0; i < 16; i++) m.at(0, 0.12, 0, () => m.sheet(2, 4, (u, v) => [(u - 0.5) * 0.075 * Math.sin(v * 3.0 + 0.1), v * 0.23, 0.05 + 0.15 * v + 0.06 * v * v]), { ry: i * 2.4 });
   // Two sheets of paper folded round the stems, and a satin ribbon.
-  for (const [k, c] of [[0, [0.80, 0.70, 0.56]], [1, [0.86, 0.83, 0.80]]]) m.ink(c, CLOTH).sheet(30, 5, (u, v) => {
+  for (const [k, c] of [[0, [0.46, 0.37, 0.27]], [1, [0.55, 0.52, 0.48]]]) m.ink(c, CLOTH).sheet(30, 5, (u, v) => {
     const a = u * 5.5 + k * 2.3, flare = 0.022 + 0.185 * Math.pow(v, 1.25) + 0.012 * k, crimp = 1 + 0.05 * Math.sin(a * 7) * v;
     return [Math.cos(a) * flare * crimp, -0.09 + v * 0.36 + 0.045 * v * Math.sin(a * 3.5 + k), Math.sin(a) * flare * crimp];
   });
@@ -586,6 +586,8 @@ export function boatGeometry() {
   };
   m.ink([0.52, 0.42, 0.31], TIMBER).sheet(12, 20, (u, v) => { const p = hull(2 * v - 1, 2 * u - 1); return [...p, u * 1.4, v * 3.7]; });
   m.ink([0.44, 0.35, 0.25], TIMBER).sheet(12, 20, (u, v) => { const p = hull((2 * v - 1) * 0.98, 2 * u - 1); return [p[0] * 0.94, p[1] + 0.035, p[2], u * 1.4 + 2, v * 3.7]; });
+  // Boards that close both ends.
+  for (const k of [-0.995, 0.995]) m.sheet(12, 2, (u, v) => { const p = hull(k, 2 * u - 1), top = hull(k, 1)[1]; return [p[0] * 0.97, p[1] + (top - p[1]) * v, p[2], u, v * 0.5]; });
   m.ink(DARK, TIMBER);
   for (const s of [-1, 1]) m.tube(Array.from({ length: 13 }, (_, i) => hull(i / 6 - 1, s)), 0.034, 0.034, 6, 30);
   for (const k of [-1, 1]) m.box(k < 0 ? 0.30 : 0.62, 0.07, 0.12, 0, hull(k, 1)[1] - 0.03, k * L);

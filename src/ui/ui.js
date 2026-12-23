@@ -48,21 +48,28 @@ export function createUI(h) {
   const panel = $('#panel');
   const body = $('.panel-body', panel);
   const end = $('#end');
+  const view = $('canvas');
   const toastEl = $('#toast');
   const ytWrap = $('#yt-wrap');
   const lids = $('#lids');
   const veil = $('#veil');
 
   // ---------------- cover
-  function setCover(visible, open) {
+  // `rest` from 0 to 1: at the end the closed sleeve makes room for what is said under it.
+  function setCover(visible, open, rest = 0) {
     const W = innerWidth;
     const H = innerHeight;
     if (visible <= 0.001) {
+      if (view.style.transform) view.style.transform = '';
       mat.style.opacity = voidEl.style.opacity = coverText.style.opacity = 0;
       return;
     }
-    const S = Math.min(W, H) * (W < 720 ? 0.92 : 0.84);
-    const card = { x: (W - S) / 2, y: (H - S) / 2, w: S, h: S };
+    const S0 = Math.min(W, H) * (W < 720 ? 0.92 : 0.84), S1 = Math.min(W * 0.84, H * (W < 720 ? 0.44 : 0.58)), k = ease(rest);
+    const S = lerp(S0, S1, k);
+    const card = { x: (W - S) / 2, y: lerp((H - S0) / 2, H * 0.05, k), w: S, h: S };
+    if (rest) end.style.top = `${Math.round(H * 0.05 + S1)}px`;
+    // The picture shrinks with its sleeve, so the window keeps its view.
+    if (rest || view.style.transform) view.style.transform = rest ? `translate(${card.x - (S / S0) * (W - S0) / 2}px, ${card.y - (S / S0) * (H - S0) / 2}px) scale(${S / S0})` : '';
     const win0 = { x: card.x + 0.095 * S, y: card.y + 0.148 * S, w: 0.8 * S, h: 0.51 * S };
     const e = ease(open);
     // scale the whole card so that its window ends up filling the screen
@@ -678,6 +685,8 @@ export function createUI(h) {
       };
       $('span', promptEl).textContent = actions[kind] || '';
       promptEl.classList.toggle('on', !!kind);
+      // Once settled, the way out steps back and leaves the view alone.
+      promptEl.classList.toggle('settled', kind === 'stand');
     },
     toast,
     wake,
