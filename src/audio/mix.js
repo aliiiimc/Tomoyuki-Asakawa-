@@ -6,10 +6,11 @@ export const CHANNELS = [
   { id: 'sea', label: 'Sea', ambient: true },
   { id: 'wind', label: 'Wind', ambient: true },
   { id: 'rain', label: 'Rain', ambient: true },
+  { id: 'garden', label: 'Garden', ambient: true }, // the falls, the glass bells, birds and crickets
   { id: 'steps', label: 'Footsteps' },
 ];
 // 70 is the balance the coast was mixed at; there is room above it.
-export const DEFAULT_MIX = { album: 100, harp: 70, sea: 70, wind: 70, rain: 70, steps: 70 };
+export const DEFAULT_MIX = { album: 100, harp: 70, sea: 70, wind: 70, rain: 70, garden: 70, steps: 70 };
 
 const STORE = 'endless-tide-mix-v1';
 const clean = (v, fallback) => (Number.isFinite(v) ? Math.min(100, Math.max(0, Math.round(v))) : fallback);

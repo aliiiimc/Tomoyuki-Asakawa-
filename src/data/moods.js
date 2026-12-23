@@ -2,6 +2,8 @@
 // Every preset is a partial override of BASE. The director blends presets over time;
 // numbers are interpolated linearly, colours in linear RGB.
 
+import { WATER } from './waterMoods.js';
+
 export const BASE = {
   // palette
   skyTop: '#0b2350',
@@ -52,6 +54,11 @@ export const BASE = {
   photos: 0.0,
   photosRise: 0.0,
   rays: 0.0,
+  leaves: 0.3, // what the maples and the ginkgo let go of
+  blossom: 0.35, // the same for the cherries of the lagoon
+  swallows: 0.4,
+  floating: 0.0, // paper lanterns set on the lagoon
+  plankton: 0.0, // living light in its water
   pines: 1.0,
   figure: 0.0,
   fogDensity: 0.0012,
@@ -671,6 +678,8 @@ export const PRESETS = {
     lanterns: 0.4,
   },
 };
+
+Object.assign(PRESETS, WATER);
 
 // The six emotions of the free "Moods" compass, as the author described the album.
 export const COMPASS = [

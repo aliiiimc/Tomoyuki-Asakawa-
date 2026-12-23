@@ -3,6 +3,7 @@ import {
   beachEye, shoreZ, pineBase, crest, terrainHeight,
   GARDEN_POS, GARDEN_Y, HOUSE_POS, HOUSE_FLOOR_Y, PATH_SAMPLES,
 } from '../world/terrain.js';
+import { WATER_SHOTS } from './waterShots.js';
 
 // Unified camera vocabulary across the single coastal island:
 // Open sea lies toward -z; the iconic pine hill rises on the right; the sandy bay curves
@@ -107,20 +108,10 @@ export const SHOTS = {
   'room:window': { pos: hW(0.25, 1.62, -1.5), target: hW(-0.2, 1.3, -18), fov: 48, to: { pos: hW(0.15, 1.6, -2.1) } },
   'room:chair': { pos: hW(-1.65, 1.18, 0.65), target: hW(0.75, 0.65, -1.55), fov: 44, to: { pos: hW(-1.35, 1.14, 0.35) } },
   'room:floor': { pos: hW(-1.25, 0.35, 1.55), target: hW(0.4, 0.05, -1.2), fov: 52, roll: 3, to: { pos: hW(-0.95, 0.32, 1.15) } },
-  // --- The water garden, on the sheltered side of the island
-  'water:cover': { pos: [124, 5.2, 121], target: [139, 1.6, 40], fov: 46 },
-  'water:high': { pos: [96, 34, 142], target: [134, 0, 70], fov: 50 },
-  'water:bridge': { pos: [140, 1.9, 66], target: [154, 1.9, 46], fov: 40 },
-  'water:west': { pos: [118, 3.4, 90], target: [84, 4.6, 85], fov: 50 },
-  'water:room': { pos: [122.5, 2.4, 101], target: [112, 2.6, 111], fov: 46 },
-  'water:inside': { pos: [113.6, 2.7, 112.6], target: [124, 1.4, 92], fov: 58 },
-  'water:stall': { pos: [103.6, 5.4, 68.4], target: [101.2, 4.6, 62.6], fov: 44 },
-  'water:harp': { pos: [129, 2.1, 92.6], target: [129, 3.1, 70], fov: 44 },
-  'water:cherry': { pos: [156, 2.2, 86], target: [172, 5.2, 80], fov: 50 },
-  'water:willow': { pos: [146, 2.0, 96], target: [159, 4.0, 109], fov: 48 },
-  'water:lotus': { pos: [118.6, 1.7, 98.4], target: [108, 0.2, 101], fov: 48 },
   'room:curtain': { pos: hW(1.9, 1.72, -1.8), target: hW(1.45, 1.58, -3.35), fov: 42, roll: 3, to: { pos: hW(1.8, 1.68, -2.1), roll: -2 } },
 };
+
+Object.assign(SHOTS, WATER_SHOTS);
 
 // All shots now live in the single unified coastal world!
 export function worldOf() {

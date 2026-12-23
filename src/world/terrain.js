@@ -344,6 +344,13 @@ export const LANDMARKS = [
   { id: 'garden', label: 'The Garden', jp: '庭', pos: [-56, terrainHeight(-56, 118) + 1.7, 118], yaw: 2.09, pitch: 0.04 },
   { id: 'room', label: 'The Room', jp: '部屋', pos: [HOUSE_POS.x + 0.4, HOUSE_FLOOR_Y + 1.62, HOUSE_POS.z + 1.2], yaw: HOUSE_POS.rotY, pitch: -0.02 },
   { id: 'deep', label: 'The Deep', jp: '群青', pos: [-70, -18, -140], yaw: 0, pitch: -0.15 },
+  // The water garden, one shore after another.
+  { id: 'veranda', region: 'garden', label: 'The Veranda', jp: '夏の縁側', pos: [112.6, 2.9, 112.4], yaw: -0.46, pitch: -0.03 },
+  { id: 'maples', region: 'garden', label: 'Maple Falls', jp: '紅葉の滝', pos: [96.2, terrainHeight(96.2, 98.2) + 1.7, 98.2], yaw: 0.86, pitch: 0.06 },
+  { id: 'stall', region: 'garden', label: 'The Flower Stall', jp: '冬の花屋', pos: [104.4, terrainHeight(104.4, 59.0) + 1.7, 59.0], yaw: 2.62, pitch: -0.1 },
+  { id: 'harp', region: 'garden', label: 'The Moon Harp', jp: '月夜の琴', pos: [129.2, 2.4, 87.0], yaw: 0, pitch: 0.06 },
+  { id: 'cherry', region: 'garden', label: 'The Weeping Cherry', jp: '春の枝垂れ桜', pos: [167.0, terrainHeight(167.0, 91.0) + 1.7, 91.0], yaw: -0.35, pitch: 0.16 },
+  { id: 'bridge', region: 'garden', label: 'The Red Bridge', jp: '朱の太鼓橋', pos: [152.7, 6.1, 49.2], yaw: 2.57, pitch: -0.08 },
 ];
 
 function sandCover(x, z, y) {

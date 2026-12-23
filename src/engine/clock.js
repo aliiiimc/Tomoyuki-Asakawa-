@@ -1,4 +1,4 @@
-import { ALBUM_END } from '../data/tracks.js';
+import { album, setLength } from '../data/albums.js';
 
 // The album clock. In "album" mode the YouTube player is the source of truth and a local
 // clock interpolates between its (coarse) time reports. In "drift" mode it is internal.
@@ -26,7 +26,7 @@ function loadYouTubeAPI(timeoutMs = 7000) {
   return apiPromise;
 }
 
-export function createClock({ videoId, mountId, onEnded, onFallback, onStateChange }) {
+export function createClock({ mountId, onEnded, onFallback, onStateChange, onLength }) {
   let mode = 'drift';
   let t = 0;
   let playing = false;
@@ -35,6 +35,9 @@ export function createClock({ videoId, mountId, onEnded, onFallback, onStateChan
   let lastPoll = 0;
   let pendingSeek = null;
   let volume = 100;
+  let wanted = false; // the visitor asked for the recording
+  let heard = false; // the player has reported this very recording
+  let loaded = ''; // the video it was given
 
   function setPlaying(p) {
     if (playing === p) return;
@@ -44,13 +47,15 @@ export function createClock({ videoId, mountId, onEnded, onFallback, onStateChan
 
   async function startAlbum(fromT = 0) {
     mode = 'album';
+    wanted = true;
     t = fromT;
     try {
       const YT = await loadYouTubeAPI();
       await new Promise((resolve, reject) => {
         const failTimer = setTimeout(() => reject(new Error('player timeout')), 9000);
+        loaded = album.videoId;
         player = new YT.Player(mountId, {
-          videoId,
+          videoId: album.videoId,
           width: '100%',
           height: '100%',
           playerVars: { autoplay: 1, controls: 0, disablekb: 1, modestbranding: 1, rel: 0, playsinline: 1, start: Math.floor(fromT) },
@@ -59,31 +64,58 @@ export function createClock({ videoId, mountId, onEnded, onFallback, onStateChan
               clearTimeout(failTimer);
               ready = true;
               player.setVolume(volume);
-              player.playVideo();
+              // The visitor may have turned to the other record meanwhile.
+              if (loaded !== album.videoId) load();
+              else player.playVideo();
               resolve();
             },
             onStateChange: (e) => {
-              if (e.data === YT.PlayerState.PLAYING) setPlaying(true);
-              else if (e.data === YT.PlayerState.PAUSED || e.data === YT.PlayerState.BUFFERING) setPlaying(false);
-              else if (e.data === YT.PlayerState.ENDED) {
+              if (mode !== 'album') return;
+              if (e.data === YT.PlayerState.PLAYING) {
+                heard = true;
+                setPlaying(true);
+                if (setLength(album, player.getDuration?.() || 0)) onLength?.();
+              } else if (e.data === YT.PlayerState.PAUSED || e.data === YT.PlayerState.BUFFERING) setPlaying(false);
+              else if (e.data === YT.PlayerState.ENDED && heard) {
                 setPlaying(false);
                 onEnded && onEnded();
               }
             },
             onError: (e) => {
               clearTimeout(failTimer);
-              reject(new Error('player error ' + e.data));
+              const err = new Error('player error ' + e.data);
+              ready && mode === 'album' ? drift(err) : reject(err);
             },
           },
         });
       });
     } catch (err) {
-      console.warn('[clock] falling back to drift mode:', err.message);
-      mode = 'drift';
       ready = false;
-      onFallback && onFallback(err);
-      setPlaying(true);
+      drift(err);
     }
+  }
+  function drift(err) {
+    console.warn('[clock] falling back to drift mode:', err.message);
+    mode = 'drift';
+    onFallback && onFallback(err);
+    setPlaying(true);
+  }
+
+  /** Another record on the same player. */
+  function change(fromT = 0) {
+    t = fromT;
+    if (!wanted) return;
+    // One upload may be gone and the other still there: always ask again.
+    if (ready) {
+      mode = 'album';
+      setPlaying(false);
+      load();
+    }
+  }
+  function load() {
+    heard = false;
+    loaded = album.videoId;
+    player.loadVideoById({ videoId: loaded, startSeconds: t });
   }
 
   function startDrift(fromT = 0) {
@@ -94,14 +126,14 @@ export function createClock({ videoId, mountId, onEnded, onFallback, onStateChan
 
   function update(dt, now) {
     if (playing) t += dt;
-    if (mode === 'album' && ready && player && now - lastPoll > 0.5) {
+    if (mode === 'album' && ready && heard && now - lastPoll > 0.5) {
       lastPoll = now;
       const real = player.getCurrentTime ? player.getCurrentTime() : t;
       const state = player.getPlayerState ? player.getPlayerState() : -1;
       if (state === 1 && !playing) setPlaying(true);
       if (Math.abs(real - t) > 0.35) t = real;
     }
-    if (mode === 'drift' && t >= ALBUM_END && playing) {
+    if (mode === 'drift' && t >= album.end && playing) {
       setPlaying(false);
       onEnded && onEnded();
     }
@@ -111,6 +143,7 @@ export function createClock({ videoId, mountId, onEnded, onFallback, onStateChan
   return {
     startAlbum,
     startDrift,
+    change,
     update,
     get time() {
       return t;
@@ -122,7 +155,7 @@ export function createClock({ videoId, mountId, onEnded, onFallback, onStateChan
       return playing;
     },
     seek(s) {
-      t = Math.max(0, Math.min(ALBUM_END - 0.5, s));
+      t = Math.max(0, Math.min(album.end - 0.5, s));
       if (mode === 'album' && ready) player.seekTo(t, true);
       else pendingSeek = t;
     },

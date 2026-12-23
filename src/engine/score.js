@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BASE, PRESETS } from '../data/moods.js';
 import { SHOTS, worldOf } from '../data/shots.js';
-import { TRACKS } from '../data/tracks.js';
+import { album } from '../data/albums.js';
 import { COLOR_KEYS } from './uniforms.js';
 
 // ---------- mood state helpers
@@ -56,17 +56,18 @@ const ease = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 const easeLong = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 
 // ---------- user score (annotations), persisted locally
-const STORE = 'endless-tide-score-v1';
+// Endless Tide keeps the key it has always had, so that no reading is lost.
+const store = () => (album.id === 'tide' ? 'endless-tide-score-v1' : `endless-tide-score-${album.id}-v1`);
 export function loadUserScore() {
   try {
-    return JSON.parse(localStorage.getItem(STORE) || '{}') || {};
+    return JSON.parse(localStorage.getItem(store()) || '{}') || {};
   } catch {
     return {};
   }
 }
 export function saveUserScore(s) {
   try {
-    localStorage.setItem(STORE, JSON.stringify(s));
+    localStorage.setItem(store(), JSON.stringify(s));
   } catch {
     /* storage unavailable */
   }
@@ -88,12 +89,18 @@ let shotKeys = [];
 let whisperKeys = [];
 let flashKeys = [];
 
+/** Turn to another album's score. */
+export function openScore() {
+  userScore = loadUserScore();
+  rebuild();
+}
+
 function rebuild() {
   moodKeys = [];
   shotKeys = [];
   whisperKeys = [];
   flashKeys = [];
-  for (const tr of TRACKS) {
+  for (const tr of album.tracks) {
     const user = userScore[tr.n];
     const moods = user && user.length ? user : tr.moods;
     for (const [t, name, dur] of moods) moodKeys.push({ t: tr.start + t, m: preset(name), name, dur: dur ?? 8 });

@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Endless Tide</title>
-    <meta name="description" content="A playable tribute to Tomoyuki Asakawa's Endless Tide (ゆくえなき夜に, 1993): eight pieces, one living coast on a dark sea." />
+    <meta name="description" content="A playable tribute to Tomoyuki Asakawa on one living island: the dark coast of Endless Tide (ゆくえなき夜に, 1993) and the water garden of Dream (夢, 2002)." />
     <meta name="theme-color" content="#06090a" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23f3f1ea'/%3E%3Crect x='8' y='10' width='48' height='30' fill='%23122019'/%3E%3Crect x='14' y='22' width='38' height='2' fill='%23d8d4c2'/%3E%3Cpath d='M8 40 L56 26 L56 40Z' fill='%23050807'/%3E%3C/svg%3E" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -30,15 +30,15 @@
     <section id="intro">
       <div class="intro-inner">
         <p class="kicker">A tribute to Tomoyuki Asakawa · <span lang="ja">朝川朋之</span></p>
-        <h1>Endless Tide</h1>
-        <p class="jp" lang="ja">ゆくえなき夜に</p>
-        <p class="desc">Eight pieces. One living coast on a dark sea.<br />Watch the tide unfold, or walk the shore yourself.</p>
+        <h1>Two albums, one island</h1>
+        <div id="albums" role="radiogroup" aria-label="Choose an album"></div>
+        <p class="desc"></p>
         <div class="choices">
           <button id="btn-album" class="primary">Listen with the album</button>
           <button id="btn-explore">Explore the coast</button>
           <button id="btn-drift">Drift without music</button>
         </div>
-        <p class="note">Headphones, darkness, and a little time. Press V anytime to walk freely.</p>
+        <p class="note">Headphones, and a little time. Press V anytime to walk freely, N for the other album.</p>
         <p class="loading" id="loading">Preparing the sea…</p>
       </div>
     </section>
@@ -54,9 +54,11 @@
       </div>
     </div>
 
+    <div id="lids" aria-hidden="true" hidden><i></i><i></i></div>
     <div id="whisper" aria-live="polite"></div>
     <div id="hint"></div>
     <button id="interact-prompt" aria-live="polite"><kbd>E</kbd><span></span></button>
+    <button id="invite"></button>
     <div id="crosshair" aria-hidden="true"></div>
     <button id="bearing" data-panel="places" aria-label="Open Places and island chart" title="Island chart &amp; Places (P)">
       <svg viewBox="0 0 32 32" aria-hidden="true">
@@ -80,20 +82,21 @@
           <svg viewBox="0 0 24 24" class="i-pause"><rect x="6" y="5" width="4" height="14" /><rect x="14" y="5" width="4" height="14" /></svg>
           <svg viewBox="0 0 24 24" class="i-play"><path d="M7 5 L19 12 L7 19 Z" /></svg>
         </button>
-        <div class="now">
+        <button class="now" data-panel="albums" title="Albums (N)">
           <span class="now-num"></span>
           <span class="now-title" lang="ja"></span>
           <span class="now-time"></span>
-        </div>
+        </button>
         <nav class="menu">
           <button id="btn-mode" class="mode-pill" title="Switch between Explore and Cinema (V)">Explore</button>
           <button data-panel="places">Places</button>
-          <button data-panel="moods">Moods</button>
+          <button data-panel="albums">Albums</button>
           <button id="btn-sound" class="icon" aria-label="Sound settings" title="Sound" aria-controls="mixer" aria-expanded="false">
             <svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.4L12 18.6V5.4L7.4 9.5Z" stroke="none" /><path class="waves" d="M15 9.2a4 4 0 0 1 0 5.6M17.6 6.6a7.6 7.6 0 0 1 0 10.8" fill="none" stroke-width="1.6" stroke-linecap="round" /><path class="mute" d="m15.5 9.5 5 5m0-5-5 5" fill="none" stroke-width="1.6" stroke-linecap="round" /></svg>
           </button>
           <button id="btn-extras" aria-label="More controls" aria-controls="hud-extras" aria-expanded="false">···</button>
           <div id="hud-extras">
+            <button data-panel="moods">Moods</button>
             <button data-panel="score">Score</button>
             <button data-panel="tide">Leave your tide</button>
             <button data-panel="about">About</button>
@@ -115,12 +118,14 @@
       <p class="end-line">The tide has no destination.<br />It simply goes on.</p>
       <div class="choices">
         <button id="btn-again" class="primary">Begin again</button>
+        <button id="btn-end-album"></button>
         <button id="btn-end-explore">Walk the coast</button>
         <button data-panel="tide">Leave your tide</button>
         <button data-panel="about">About the album</button>
       </div>
     </section>
 
+    <div id="veil" aria-hidden="true"></div>
     <div id="toast" role="status"></div>
 
     <script type="module" src="/src/main.js"></script>

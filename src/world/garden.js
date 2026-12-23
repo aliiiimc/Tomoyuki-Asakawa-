@@ -5,8 +5,9 @@ import { boatGeometry, bridgeFloor, buildGardenCraft, hammockGeometry, HOOKS, pl
 import { gardenPlants } from './gardenPlants.js';
 import { gardenLife } from './gardenLife.js';
 import { createHarp } from './harp.js';
+import { gardenPlay } from './gardenPlay.js';
 import { onLayers, MIRROR, SHADOW } from '../render/layers.js';
-import { BOAT, ISLET, LAGOON, STAGE, nearGarden } from './lagoon.js';
+import { FALLS, ISLET, LAGOON, STAGE, nearGarden, shoreDistance } from './lagoon.js';
 import { terrainHeight } from './terrain.js';
 
 /** The water garden: everything around, on and in the lagoon. */
@@ -31,9 +32,9 @@ export function createGarden({ lowPower = false } = {}) {
   hammock.rotation.order = 'YXZ';
   const boat = new THREE.Mesh(boatGeometry(), craft);
   boat.name = 'Water garden · boat';
-  boat.position.set(BOAT.x, 0, BOAT.z);
   const harp = createHarp(), life = gardenLife({ lowPower });
-  group.add(hammock, boat, harp.group, life.solid);
+  const play = gardenPlay({ boat, hammock, harp, life });
+  group.add(hammock, boat, harp.group, life.solid, play.group);
   onLayers(group, SHADOW, MIRROR);
   group.add(life.group);
 
@@ -43,25 +44,34 @@ export function createGarden({ lowPower = false } = {}) {
     [ISLET.x - 0.5, terrainHeight(ISLET.x - 0.5, ISLET.z) + 0.85, ISLET.z + 0.1], [95.6, terrainHeight(95.6, 101.5) + 0.7, 101.5], [168.4, terrainHeight(168.4, 71) + 0.7, 71], [101.2, terrainHeight(101.6, 63.2) + 2.1, 64.2],
   ].forEach((p, i) => lampUniform.value[i].set(...p, 1));
 
-  const floors = [stageFloor, planksFloor, bridgeFloor, verandaFloor, slabFloor, steppingFloor];
+  const boards = [stageFloor, planksFloor, bridgeFloor, verandaFloor], stones = [slabFloor, steppingFloor];
+  const floor = { y: 0, wood: true }, porch = verandaWorld(0, 0, 0);
   return {
-    group, hammock, boat, plants, harp, life,
-    getFloorHeight(x, z) {
+    group, hammock, boat, plants, harp, life, play,
+    /** What there is to stand on besides the ground: { y, wood } or null. */
+    floorAt(x, z) {
       if (!nearGarden(x, z)) return null;
-      for (const f of floors) { const y = f(x, z); if (y !== null) return y; }
+      for (const f of boards) { const y = f(x, z); if (y !== null) { floor.y = y; floor.wood = true; return floor; } }
+      for (const f of stones) { const y = f(x, z); if (y !== null) { floor.y = y; floor.wood = false; return floor; } }
       return null;
     },
+    /** How the place sounds from here, each from 0 to 1. */
+    hear(p, mood) {
+      const d = shoreDistance(p.x, p.z), shelter = Math.min(1, Math.max(0, (34 - d) / 30));
+      const falls = Math.hypot(p.x - FALLS.mouth, p.z - FALLS.z, p.y - 1), bell = Math.hypot(p.x - porch.x, p.z - porch.z);
+      const day = mood.sun * (1 - mood.rain) * (1 - Math.min(1, mood.snow * 3)) * shelter;
+      return { shelter, falls: shelter * 0.9 / (1 + (falls / 9) ** 2), bells: shelter / (1 + (bell / 8) ** 2), bird: day * mood.blossom * 0.9, cricket: (1 - mood.sun) * shelter * (1 - mood.rain) };
+    },
     resolveCollision: obstacles.resolveCollision,
-    update(dt, mood, t, eye) {
-      const near = Math.hypot(eye.x - LAGOON.x, eye.z - LAGOON.z);
+    update(dt, mood, t, camera, walking) {
+      const eye = camera.position, near = Math.hypot(eye.x - LAGOON.x, eye.z - LAGOON.z);
       group.visible = near < (lowPower ? 230 : 340);
       life.solid.visible = near < 170;
       life.update(dt, mood, t, near);
       duskUniform.value = 1 - 0.78 * mood.sun * Math.min(1, mood.sunPower);
       plants.uOpen.value = 0.12 + 0.88 * mood.sun;
       hammock.rotation.x = 0.045 * Math.sin(t * 1.25) * (0.5 + mood.wind);
-      boat.position.y = 0.012 * Math.sin(t * 0.9);
-      boat.rotation.set(0.01 * Math.sin(t * 0.7), 0.5 + 0.03 * Math.sin(t * 0.19), 0.014 * Math.sin(t * 0.83 + 1));
+      play.update(dt, t, camera, walking);
     },
   };
 }

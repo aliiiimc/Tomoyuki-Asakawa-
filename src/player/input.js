@@ -1,6 +1,6 @@
 // One input snapshot for desktop, pen and simultaneous touch pointers. Keep
 // stick and look ownership separate so lifting either thumb won't move the other.
-export function bindExploreInput(canvas, { active, look, jump, ripple, interact, reset }) {
+export function bindExploreInput(canvas, { active, still = () => false, look, jump, ripple, interact, reset }) {
   const stick = document.getElementById('walk-stick');
   const held = new Set();
   const touches = new Map();
@@ -63,7 +63,7 @@ export function bindExploreInput(canvas, { active, look, jump, ripple, interact,
     if (drag?.id !== e.pointerId) return;
     const tap = drag.travel < 7 && performance.now() - drag.time < 300;
     drag = null;
-    if (!active() || !tap) return;
+    if (!active() || !tap || still()) return;
     if (e.pointerType !== 'mouse' || !canvas.requestPointerLock) return ripple();
     // Embedded pages and a recent Escape may deny lock. Drag still works.
     try { canvas.requestPointerLock()?.catch(() => {}); } catch { /* drag fallback */ }

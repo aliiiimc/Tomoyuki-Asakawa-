@@ -7,6 +7,7 @@
 // - Subtle procedural footsteps tailored to sand, grass, wood, rock, and water wading
 
 import { gainOf } from './mix.js';
+import { createGardenSound } from './gardenSound.js';
 
 const SCALES = {
   yo: [0, 2, 5, 7, 9],         // bright open Japanese pentatonic (Spring / Hope / Winter)
@@ -17,13 +18,13 @@ const BASE_HZ = 146.83; // D3
 
 export function createAudio(mix) {
   let ctx = null;
-  let master, worldBus, underFilter, seaGain, seaFilter, harpBus, reverb, stepBus, wind, rain;
+  let master, worldBus, underFilter, seaGain, seaShelter, seaFilter, harpBus, reverb, stepBus, wind, rain, garden;
   const faders = {}; // one gain per slider
   let noiseBuf = null;
   let seaOn = false;
   let lastAir = 0;
   let swellTimer = null;
-  let isUnder = false;
+  let isUnder = false, drowsy = 0;
   let scaleName = 'yo';
 
   function ensure() {
@@ -66,7 +67,7 @@ export function createAudio(mix) {
 
     harpBus = ctx.createGain();
     harpBus.gain.value = 0.32;
-    for (const id of ['harp', 'sea', 'wind', 'rain', 'steps']) {
+    for (const id of ['harp', 'sea', 'wind', 'rain', 'garden', 'steps']) {
       faders[id] = ctx.createGain();
       faders[id].gain.value = gainOf(mix[id]);
       faders[id].connect(worldBus);
@@ -106,9 +107,11 @@ export function createAudio(mix) {
     seaFilter.Q.value = 0.4;
     seaGain = ctx.createGain();
     seaGain.gain.value = 0;
-    src.connect(seaFilter).connect(seaGain).connect(faders.sea);
+    seaShelter = ctx.createGain();
+    src.connect(seaFilter).connect(seaGain).connect(seaShelter).connect(faders.sea);
     src.start();
     makeAir();
+    garden = createGardenSound(ctx, { out: faders.garden, close: faders.steps, reverb, noise: noiseBuf });
     return ctx;
   }
 
@@ -169,7 +172,7 @@ export function createAudio(mix) {
   }
 
   /** Once per frame: how hard it blows and rains, from 0 to 1. */
-  function setAir({ blow, gust, fall, indoors }) {
+  function setAir({ blow, gust, fall, indoors, shelter = 0, falls = 0, bells = 0, bird = 0, cricket = 0 }) {
     if (!ctx || ctx.currentTime - lastAir < 0.12) return;
     lastAir = ctx.currentTime;
     const to = (param, value, time = 0.5) => param.setTargetAtTime(value, lastAir, time);
@@ -181,6 +184,9 @@ export function createAudio(mix) {
     to(rain.out.gain, seaOn ? 0.34 * fall : 0, 0.9);
     to(rain.hiss.gain.gain, indoors ? 0.18 : 0.9);
     to(rain.patter.gain.gain, indoors ? 0.7 : 0.35);
+    // Behind the bar the swell is only a rumour.
+    to(seaShelter.gain, 1 - 0.82 * shelter, 1.2);
+    garden.update({ falls, bells, bird, cricket, gust, on: seaOn });
   }
 
   function swell() {
@@ -227,8 +233,69 @@ export function createAudio(mix) {
       d[i] = v * Math.min(1, i / 40);
       idx = next;
     }
+    // The ring can only hold a whole number of samples: say how far off it is.
+    buf.tune = freq * (N + 0.5) / sr;
     cache.set(key, buf);
     return buf;
+  }
+
+  // A gut string drawn aside and let go: a triangle rather than a burst of
+  // noise, so the note opens round and closes slowly.
+  // One string is worked out for every whole tone; its neighbour is the same
+  // one, a little tighter.
+  const strings = new Map();
+  const whole = (freq) => Math.round(6 * Math.log2(freq / BASE_HZ));
+  function stringBuffer(key) {
+    if (strings.has(key)) return strings.get(key);
+    const freq = BASE_HZ * 2 ** (key / 6);
+    const sr = ctx.sampleRate, N = Math.max(4, Math.round(sr / freq - 0.5));
+    const len = Math.floor(sr * Math.min(6, 2.2 + 480 / freq)), buf = ctx.createBuffer(1, len, sr), d = buf.getChannelData(0);
+    const ring = new Float32Array(N), at = Math.max(1, Math.round(N * 0.38));
+    let mean = 0;
+    for (let i = 0; i < N; i++) mean += ring[i] = (i < at ? i / at : (N - i) / (N - at)) + 0.10 * (Math.random() - 0.5);
+    for (let i = 0; i < N; i++) ring[i] = (ring[i] - mean / N) * 1.5;
+    // Low strings are damped by the wood, high ones by the air.
+    const keep = Math.pow(0.001, 1 / (freq * Math.min(5.2, 1.4 + 420 / freq)));
+    let idx = 0;
+    for (let i = 0; i < len; i++) {
+      const next = (idx + 1) % N, v = ring[idx];
+      ring[idx] = (0.5 * v + 0.5 * ring[next]) * keep;
+      d[i] = v * Math.min(1, i / 60) * Math.min(1, (len - i) / 4000);
+      idx = next;
+    }
+    buf.tune = (N + 0.5) / sr;
+    strings.set(key, buf);
+    return buf;
+  }
+  /** One note of the concert harp. `when` is a delay in seconds. */
+  function string(freq, velocity = 0.6, pan = 0, when = 0) {
+    ensure();
+    if (ctx.state === 'suspended') ctx.resume();
+    const src = ctx.createBufferSource(), g = ctx.createGain(), soft = ctx.createBiquadFilter();
+    src.buffer = stringBuffer(whole(freq));
+    src.playbackRate.value = freq * src.buffer.tune;
+    soft.type = 'lowpass';
+    soft.frequency.value = Math.min(12000, freq * (2.5 + 9 * velocity));
+    g.gain.value = velocity * 1.15;
+    src.connect(soft).connect(g);
+    if (ctx.createStereoPanner) {
+      const p = ctx.createStereoPanner();
+      p.pan.value = Math.max(-0.8, Math.min(0.8, pan));
+      g.connect(p).connect(harpBus);
+    } else g.connect(harpBus);
+    src.start(ctx.currentTime + when);
+  }
+
+  /** Works out the strings before they are touched, one at a time. */
+  function warmStrings(freqs) {
+    if (!ctx) return;
+    const missing = [...new Set(freqs.map(whole))].filter((k) => !strings.has(k));
+    const next = () => {
+      if (!missing.length) return;
+      stringBuffer(missing.shift());
+      setTimeout(next, 24);
+    };
+    next();
   }
 
   function pluck(height = 0.5, velocity = 0.7) {
@@ -240,6 +307,7 @@ export function createAudio(mix) {
     const freq = BASE_HZ * Math.pow(2, (Math.floor(s / scale.length) * 12 + scale[s % scale.length]) / 12);
     const src = ctx.createBufferSource();
     src.buffer = pluckBuffer(freq);
+    src.playbackRate.value = src.buffer.tune;
     const g = ctx.createGain();
     g.gain.value = velocity;
     const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
@@ -334,6 +402,13 @@ export function createAudio(mix) {
     underFilter.frequency.setTargetAtTime(under ? 340 : 18000, now, 0.25);
   }
 
+  /** Half asleep, one hears from further away. */
+  function setDrowse(k) {
+    if (!ctx || Math.abs(k - drowsy) < 0.01) return;
+    drowsy = k;
+    if (!isUnder) underFilter.frequency.setTargetAtTime(18000 * Math.pow(0.05, k), ctx.currentTime, 0.4);
+  }
+
   function setMoodScale(mood) {
     if (mood.rain > 0.35 || mood.photos > 0.3) scaleName = 'hirajoshi';
     else if (mood.stars > 0.5 || mood.snow > 0.4) scaleName = 'yo';
@@ -356,9 +431,14 @@ export function createAudio(mix) {
       return seaOn;
     },
     pluck,
+    string,
+    warmStrings,
+    chime: (k) => ctx && garden.chime(k),
+    purr: (seconds) => ctx && garden.purr(seconds),
     playStep,
     playSplash,
     setUnderwater,
+    setDrowse,
     setMoodScale,
     setMuted(m) {
       ensure();
