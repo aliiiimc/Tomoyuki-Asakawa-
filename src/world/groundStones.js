@@ -20,7 +20,7 @@ export function createStoneGeometry(trails, ground, shoreZ, lowPower, bare = () 
       mineral.push(tone * hue * (1 + ochre * 0.24), tone * hue * 0.96, tone * hue * (0.90 - ochre * 0.28));
     };
     vertex(x, z, rise, 1.05);
-    const rings = [[0.55, 0.985, 1.04], [0.86, 0.90, 0.98], [0.955, 0.56, 0.74], [1.0, -0.014 / rise, 0.24]];
+    const rings = [[0.55, 0.985, 1.04], [0.86, 0.90, 0.98], [0.955, 0.56, 0.84], [1.0, -0.014 / rise, 0.52]];
     for (let i = 0; i < sides; i++) {
       const a = -(i + 0.25 * (rand() - 0.5)) * 2 * Math.PI / sides, c = Math.cos(a), s = Math.sin(a);
       const out = (Math.abs(c) ** 3.4 + Math.abs(s) ** 3.4) ** (-1 / 3.4) * (0.90 + 0.050 * Math.sin(2 * a + a0) + 0.042 * Math.sin(3 * a + b0) + 0.025 * rand());
@@ -76,7 +76,7 @@ export function createStoneGeometry(trails, ground, shoreZ, lowPower, bare = () 
           const pz = z + (dz * next + dx * w) / length;
           const width = pair ? 0.4 : trail ? 0.38 : 0.70;
           flag(px, pz, angle + (rand() - 0.5) * 0.3, 0.30 + rand() * 0.045,
-            width * (0.9 + 0.18 * rand()), 0.048 + rand() * 0.024);
+            width * (0.9 + 0.18 * rand()), 0.030 + rand() * 0.016);
         }
       }
       next -= length;
