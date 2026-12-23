@@ -4,7 +4,7 @@ import { NOISE, COMMON_UNIFORMS, SKY, FOG, PAINTERLY_LIGHT, MEADOW, WIND } from 
 import { createTerrainDetailTexture } from './textures.js';
 import { createStoneGeometry } from './groundStones.js';
 import { onLayers, SHADOW, MIRROR } from '../render/layers.js';
-import { CARPETS, GARDEN_TRAILS, carveLagoon, gardenGround } from './lagoon.js';
+import { CARPETS, FALLS, GARDEN_TRAILS, SPRAY, STALL, carveLagoon, gardenGround, layBar, streamBed } from './lagoon.js';
 
 // Single source of truth for the unified coastal island of Endless Tide:
 // - Moonlit sandy bay to the west (x < -46)
@@ -145,7 +145,7 @@ const SKERRIES = [
   // x, z, radii, summit above mean sea level
   [-253, -6, 23, 16, 8], [-235, -10, 10, 8, 4.5], [-269, 8, 12, 11, 3],
   [-88, 0, 10, 7, 2.2], [-81, 3, 6, 6, 3.8],
-  [116, 2, 21, 12, 10], [130, 11, 14, 11, 5.5], [144, 19, 11, 8, 3],
+  [116, 2, 21, 12, 10], [130, 11, 14, 11, 5.5], [144, 19, 11, 8, 1.1],
   [-98, -181, 26, 38, -28], [-40, -196, 24, 48, -32],
   [-66, -250, 48, 35, -56], [22, -110, 40, 25, -24],
 ];
@@ -230,6 +230,7 @@ function sculpt(x, z, lagoon = true) {
   const rim = 106 - radius + 40 * (1 - smoothstep(60, 95, radius)) + 13 * broad + 3 * fine + 4 * folded - coves * smoothstep(145, 194, z);
   h = -smoothMax(-h, -rim * (0.74 + 0.18 * folded), 6);
   h = smoothMax(h, deep, 12);
+  if (lagoon) h = layBar(x, z, h, broad, fine);
 
   for (const [cx, cz, w, l, summit] of SKERRIES) {
     if (Math.abs(x - cx) > w || Math.abs(z - cz) > l) continue;
@@ -415,6 +416,7 @@ ${MEADOW}
 ${WIND}
 uniform float uWaveTime;
 uniform sampler2D uDetailMap;
+${SPRAY}
 uniform vec3 uLanternSpots[8];
 uniform vec4 uCarpets[${CARPETS.length}];
 #ifdef INLAID_STONE
@@ -435,7 +437,7 @@ float vnoise3(vec3 p){
 // fissures cutting down through them, and the grain of the stone. Only smooth
 // noise stretched along the beds or along the joints: rock never rules lines.
 // x: relief 0..1, y: clefts, z: which bed
-vec3 cliffRelief(vec3 p, float far){
+vec3 cliffRelief(vec3 p, float far, float pixel){
   vec3 w = vec3(vnoise3(p * 0.09), vnoise3(p * 0.11 + 19.7), vnoise3(p * 0.09 + 41.3)) - 0.5;
   vec3 q = p + w * vec3(7.0, 6.0, 7.0);
   q.y += 0.20 * p.x + 0.11 * p.z;
@@ -447,8 +449,10 @@ vec3 cliffRelief(vec3 p, float far){
   float cleft = 1.0 - smoothstep(0.20, 0.42, joint * 0.62 + split * 0.38);
   cleft = max(cleft, 0.6 * (1.0 - smoothstep(0.16, 0.36, ledge * 0.5 + shelf * 0.5)));
   if (far < 0.98){
-    float chip = vnoise3(q * vec3(3.1, 5.2, 3.1)), grit = vnoise3(p * 11.0);
-    relief += (0.13 * (chip - 0.5) + 0.05 * (grit - 0.5)) * (1.0 - far);
+    // Off the axes, or the cells of the noise line up into bricks.
+    float chip = vnoise3(mat3(0.62, 0.55, -0.56, -0.71, 0.70, -0.10, 0.34, 0.46, 0.82) * q * vec3(3.4)), grit = vnoise3(p * 11.0);
+    // Each grain leaves before it is only a few pixels wide, or the light breaks into squares.
+    relief += 0.055 * (chip - 0.5) * (1.0 - smoothstep(0.025, 0.11, pixel)) + 0.035 * (grit - 0.5) * (1.0 - smoothstep(0.006, 0.022, pixel));
   }
   return vec3(relief, cleft, vnoise3(q * vec3(0.03, 0.31, 0.03) + 31.0));
 }
@@ -492,7 +496,11 @@ void main(){
   float dSandZ = texture2D(uDetailMap, uvSand + vec2(0.0, 0.008)).r;
 
   float grainRock = texture2D(uDetailMap, uvRock).g;
-  float dRock = grainRock * 0.54 + texture2D(uDetailMap, uvRock.yx * vec2(0.38, -0.61) + 0.17).g * 0.46;
+  // The fine grain is laid along the face itself, whichever way it looks.
+  float turned = smoothstep(-0.22, 0.22, abs(N.x) - abs(N.z));
+  vec2 along = vec2(xz.x + 0.6 * nMed, xz.y + 0.6 * nMed) * 0.19;
+  float fineRock = mix(texture2D(uDetailMap, vec2(along.x, bed * 0.21)).g, texture2D(uDetailMap, vec2(along.y + 0.4, bed * 0.21)).g, turned);
+  float dRock = grainRock * 0.36 + fineRock * 0.64;
   float dRockX = texture2D(uDetailMap, uvRock + vec2(0.006, 0.0)).g;
   float dRockY = texture2D(uDetailMap, uvRock + vec2(0.0, 0.006)).g;
 
@@ -535,16 +543,16 @@ void main(){
   vec3 pixel = fwidth(vWorld);
   float rockFar = smoothstep(0.02, 0.13, max(pixel.x, max(pixel.y, pixel.z)));
   #ifndef INLAID_STONE
-    if (vBiome.z > 0.02) cliff = cliffRelief(vWorld, rockFar);
+    if (vBiome.z > 0.02) cliff = cliffRelief(vWorld, rockFar, max(pixel.x, max(pixel.y, pixel.z)));
   #endif
   vec3 rockCol = mix(vec3(0.120, 0.128, 0.142), vec3(0.340, 0.325, 0.300), smoothstep(0.26, 0.74, cliff.x + 0.30 * (cliff.z - 0.5) + 0.12 * (nMed - 0.5)));
   rockCol = mix(rockCol, vec3(0.360, 0.270, 0.190), smoothstep(0.55, 0.95, cliff.z) * 0.30);
-  rockCol *= (1.0 - 0.62 * cliff.y) * (0.76 + 0.34 * dRock);
+  rockCol *= (1.0 - 0.62 * cliff.y) * (0.52 + 0.86 * dRock);
   // Thrift, moss and sea campion hold on wherever a ledge is flat enough.
   float ledge = smoothstep(0.60, 0.84, N.y + 0.22 * (dMoss - 0.5) + 0.30 * (cliff.x - 0.5));
   rockCol = mix(rockCol, grassCol * 0.86, ledge * smoothstep(2.0, 6.0, vWorld.y) * 0.90);
   rockCol = mix(rockCol, vec3(0.46, 0.40, 0.21), smoothstep(0.62, 0.80, vnoise(xz * 0.9 + vWorld.y)) * smoothstep(1.5, 4.0, vWorld.y) * 0.16);
-  float rockWet = 1.0 - smoothstep(0.2, 2.8, vWorld.y);
+  float rockWet = max(1.0 - smoothstep(0.2, 2.8, vWorld.y), fallSpray(vWorld));
   rockCol *= mix(1.0, 0.40, rockWet);
 
   // 4. Michi Country Path (warm earth + hand-laid worn flagstones & mossy borders)
@@ -591,6 +599,8 @@ void main(){
       for (int i = 0; i < ${CARPETS.length}; i++){
         vec4 c = uCarpets[i];
         float cover = 1.15 * exp(-pow(length(xz - c.xy) / c.z, 2.0) * 1.2) * smoothstep(-0.3, 0.12, vWorld.y);
+        // Nothing lies on a wall, and the stream carries off what falls in it.
+        cover *= smoothstep(0.60, 0.84, normalize(vNormal).y) * (1.0 - 0.9 * vBiome.x);
         if (cover < 0.03) continue;
         float leaf = 0.0, tone = 0.5;
         for (int l = 0; l < 2; l++){
@@ -627,7 +637,9 @@ void main(){
   vec2 bump = (sandGrad * vBiome.x + grassGrad * vBiome.y + rockGrad * vBiome.z) * (1.0 - vBiome.w) + stoneGrad;
   N = normalize(N + vec3(bump.x, 0.0, bump.y) * (0.35 + 0.65 * detailFade));
   #ifndef INLAID_STONE
-    N = carve(N, cliff.x, 2.3 * vBiome.z * (1.0 - 0.72 * ledge) * (1.0 - rockFar));
+    N = carve(N, cliff.x + 0.050 * fineRock * (1.0 - smoothstep(0.02, 0.07, max(pixel.x, max(pixel.y, pixel.z)))), 2.3 * vBiome.z * (1.0 - 0.72 * ledge) * (1.0 - rockFar)
+      // Light that only skims the rock would rule it with black and white.
+      * mix(0.36, 1.0, smoothstep(0.05, 0.50, abs(dot(N, uMoonDir)))));
   #endif
 
   // Micro-crevice ambient occlusion (deepens rock fissures and stone joints!)
@@ -718,8 +730,10 @@ export function createGroundGeometry() {
   for (let k = 0; k < HEIGHTS.length; k++) {
     const i = k % NX, j = Math.floor(k / NX);
     const x = XS[i], z = ZS[j], y = HEIGHTS[k];
-    const rock = 1 - smoothstep(0.58, 0.88, normal.getY(k));
-    const sand = sandCover(x, z, y) * (1 - rock);
+    // The bank cut behind the flower barrow is earth and turf, not a cliff.
+    const rock = (1 - smoothstep(0.58, 0.88, normal.getY(k))) * smoothstep(4.5, 9, Math.hypot(x - STALL.x, z - STALL.z));
+    const bed = streamBed(x, z);
+    const sand = Math.max(sandCover(x, z, y), 0.9 * bed) * (1 - rock);
     const wetRock = (1 - sand) * (1 - smoothstep(-3, 5, y)) * (1 - gardenGround(x, z));
     const granite = Math.max(rock, wetRock);
     biomes[4 * k] = sand;
@@ -729,7 +743,7 @@ export function createGroundGeometry() {
       const { dist, trail } = pathInfo(x, z);
       const path = trail ? 1 - smoothstep(0.45, 1.75, dist) : 1 - smoothstep(1.35, 2.9, dist);
       const hd = Math.hypot(x - HOUSE_POS.x, z - HOUSE_POS.z);
-      biomes[4 * k + 3] = Math.max(path, (1 - smoothstep(5.5, 8.5, hd)) * 0.75);
+      biomes[4 * k + 3] = Math.max(path, (1 - smoothstep(5.5, 8.5, hd)) * 0.75) * (1 - bed);
     }
 
     // Concave folds between outcrops get less sky bounce. Bake once, in
@@ -790,7 +804,7 @@ export function createBiomeMap([x0, z0, width, depth], w, h) {
       }
       out[i] = 255 * sand;
       const wash = y < 1.6 ? gardenGround(x, z) : 1;
-      out[i + 1] = 255 * wash * Math.max(0, 1 - rock - sand * 1.35);
+      out[i + 1] = 255 * wash * Math.max(0, 1 - rock - sand * 1.35) * (1 - streamBed(x, z));
       out[i + 2] = 255 * rock;
       out[i + 3] = 255 * path;
     }
@@ -816,7 +830,8 @@ export function createTerrain({ lowPower = false } = {}) {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'Michi · coast and seabed';
   const stones = new THREE.Mesh(
-    createStoneGeometry(TRAILS, terrainHeight, shoreZ, lowPower),
+    // The path crosses the spring on a slab: no paving in the water, nor under it.
+    createStoneGeometry(TRAILS, terrainHeight, shoreZ, lowPower, (x, z) => Math.abs(x - FALLS.slab[0]) < 2.6 && Math.abs(z - FALLS.z) < 2.9),
     new THREE.ShaderMaterial({
       defines: { INLAID_STONE: 1 },
       uniforms: mat.uniforms,

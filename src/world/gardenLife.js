@@ -4,7 +4,7 @@ import { NOISE, COMMON_UNIFORMS, SKY, FOG, PAINTERLY_LIGHT, WIND } from '../gl/c
 import { modeller, sculptGeometry, smin, ball, limb, rng, CLOTH, FUR, GLOW, METAL, PAINT, PETAL, TIMBER } from './kit.js';
 import { LAMPLIGHT, craftVariant, duskUniform, lampUniform } from './craft.js';
 import { CAT, VAPOURS, verandaWorld } from './gardenCraft.js';
-import { CHERRY, FALLS, GINKGO, ISLET, LAGOON, STAGE, STALL, STREAMERS, VERANDA, shoreDistance } from './lagoon.js';
+import { CHERRY, FALLS, GINKGO, ISLET, LAGOON, STAGE, STALL, STREAMERS, VERANDA, CRANES, shoreDistance, streamAxis } from './lagoon.js';
 import { terrainHeight } from './terrain.js';
 import { waveHeightAt } from '../scene/ocean.js';
 
@@ -24,12 +24,14 @@ const instanced = (geometry, lists, count) => {
 // ---- Running water ------------------------------------------------------------
 const runVert = /* glsl */ `
 ${COMMON_UNIFORMS}
-attribute vec3 aRun; // across -1..1, metres along, steepness
+attribute vec3 aRun; // across, metres along, steepness
+attribute float aDeep; // metres of water under the surface
 varying vec3 vWorld, vNormal, vRun;
+varying float vDeep;
 void main(){
   vec3 p = position;
   p += normal * aRun.z * 0.05 * sin(aRun.y * 5.0 - uTime * 9.0 + aRun.x * 4.0);
-  vWorld = p; vNormal = normal; vRun = aRun;
+  vWorld = p; vNormal = normal; vRun = aRun; vDeep = aDeep;
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }
 `;
@@ -37,6 +39,7 @@ const runFrag = /* glsl */ `
 #define SHADOW_TAPS 3
 ${lit}
 varying vec3 vWorld, vNormal, vRun;
+varying float vDeep;
 void main(){
   vec3 V = normalize(cameraPosition - vWorld);
   float steep = vRun.z, fast = mix(0.85, 3.6, steep);
@@ -57,28 +60,33 @@ void main(){
   col += uWaterLight * pow(max(dot(R, uMoonDir), 0.0), 90.0) * 1.4 * shade;
   col += vec3(0.05, 0.55, 0.62) * uPlankton * threads * 0.5;
   col += white * lampLight(vWorld, N) * 0.4;
-  float rim = 1.0 - smoothstep(0.72 + 0.22 * n, 1.0, abs(vRun.x));
+  // Falling, it frays at its sides; lying, it thins out over the gravel of its banks.
+  float rim = mix(smoothstep(0.0, 0.07 + 0.05 * n, vDeep), 1.0 - smoothstep(0.66 + 0.26 * n, 1.0, abs(vRun.x)), steep);
   gl_FragColor = vec4(applyFog(col, vWorld), rim * mix(0.62 + 0.3 * fres, 0.50 + 0.5 * threads, steep));
 }
 `;
 function runningWater() {
-  const { lip: [lx, ly], z: Z, mouth } = FALLS;
-  const course = [[lx - 3.4, ly + 0.10, 0.95], [lx - 0.6, ly + 0.02, 1.05], [lx + 0.25, ly - 0.10, 1.15], [lx + 0.85, ly - 0.75, 1.18], [lx + 1.20, ly - 2.1, 1.2], [lx + 1.42, ly - 3.6, 1.28], [lx + 1.55, ly - 4.9, 1.4], [lx + 1.62, 2.06, 1.55], [lx + 2.5, 1.99, 1.85], [lx + 4.6, 1.97, 1.75], [FALLS.slab[0] - 0.9, 1.93, 1.4], [FALLS.slab[0] + 1.0, 1.80, 1.35], [89.4, 1.62, 1.3], [89.95, 1.30, 1.3], [90.35, 0.62, 1.4], [mouth - 0.35, 0.10, 1.6], [mouth + 1.2, 0.045, 2.3]];
-  const line = new THREE.CatmullRomCurve3(course.map(([x, y]) => V(x, y, Z)), false, 'centripetal'), n = 120, pos = [], nrm = [], run = [], idx = [];
+  const { mouth } = FALLS;
+  // x, height, and how far it reaches on each side. Where it lies flat it reaches
+  // under its banks, so that it never shows an edge.
+  const course = [[77.6, 7.46, 2.2], [79.6, 7.36, 2.2], [80.7, 7.30, 1.7], [81.12, 7.20, 1.15], [81.46, 6.7, 1.02], [81.78, 5.4, 1.02], [82.02, 4.0, 1.06], [82.22, 2.7, 1.14], [82.34, 2.06, 1.4], [82.75, 1.95, 2.8], [85.4, 1.93, 2.8], [87.45, 1.85, 2.7], [88.8, 1.79, 2.6], [89.5, 1.74, 1.55], [89.86, 1.56, 1.32], [90.08, 1.02, 1.32], [90.24, 0.42, 1.42], [90.46, 0.09, 2.0], [mouth, 0.045, 2.8], [mouth + 1.6, 0.03, 3.2]];
+  const line = new THREE.CatmullRomCurve3(course.map(([x, y]) => V(x, y, 0)), false, 'centripetal'), n = 150, across = 20, pos = [], nrm = [], run = [], deep = [], idx = [];
   const total = line.getLength(), widthAt = (x) => { for (let i = 1; i < course.length; i++) if (x <= course[i][0]) { const [a, , w] = course[i - 1], [b, , v] = course[i]; return w + (v - w) * clamp((x - a) / (b - a), 0, 1); } return course.at(-1)[2]; };
   for (let i = 0; i <= n; i++) {
-    const t = i / n, p = line.getPointAt(t), d = line.getTangentAt(t), w = widthAt(p.x), steep = smooth(-d.y, 0.16, 0.8);
-    for (let j = 0; j <= 8; j++) {
-      const a = j / 4 - 1;
-      pos.push(p.x + steep * 0.16 * Math.sin(a * 4 + 1), p.y + 0.02 * a * a, p.z + a * w + 0.35 * Math.sin(p.x * 0.9) * (1 - steep) * (p.x > 84 ? 1 : 0));
-      nrm.push(-d.y, d.x, 0); run.push(a, t * total, steep);
-      if (i < n && j < 8) { const k = i * 9 + j; idx.push(k, k + 1, k + 9, k + 9, k + 1, k + 10); }
+    const t = i / n, p = line.getPointAt(t), d = line.getTangentAt(t), w = widthAt(p.x), steep = smooth(-d.y, 0.16, 0.8), axis = streamAxis(p.x);
+    for (let j = 0; j <= across; j++) {
+      const a = 2 * j / across - 1, x = p.x + steep * 0.13 * Math.sin(a * 4 + 1), y = p.y + 0.02 * a * a * steep, z = axis + a * w;
+      pos.push(x, y, z);
+      nrm.push(-d.y, d.x, 0); run.push(steep > 0.4 ? a : a * w / 1.5, t * total, steep);
+      deep.push((y - terrainHeight(x, z)) * (1 - smooth(x, mouth, mouth + 1.5)));
+      if (i < n && j < across) { const k = i * (across + 1) + j, q = k + across + 1; idx.push(k, k + 1, q, q, k + 1, q + 1); }
     }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
   g.setAttribute('aRun', new THREE.Float32BufferAttribute(run, 3));
+  g.setAttribute('aDeep', new THREE.Float32BufferAttribute(deep, 1));
   g.setIndex(idx);
   const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: base(), vertexShader: runVert, fragmentShader: runFrag, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
   mesh.name = 'Water garden · spring';
@@ -409,28 +417,56 @@ function cat() {
 
 // ---- Two cranes in the shallows ------------------------------------------------------
 function cranes() {
-  const white = [0.90, 0.90, 0.88], black = [0.035, 0.035, 0.045];
+  const white = [0.90, 0.90, 0.88], black = [0.035, 0.035, 0.045], leg = [0.050, 0.052, 0.058];
   const neck = [[0.17, 0.98, 0], [0.27, 1.06, 0], [0.31, 1.18, 0], [0.27, 1.32, 0], [0.285, 1.44, 0], [0.33, 1.50, 0]];
   const sdf = (x, y, z) => {
-    let d = ball(x, y, z, -0.02, 0.88, 0, 0.255, 0.135, 0.120);
-    d = smin(d, limb(x, y, z, [0.08, 0.90, 0], [0.20, 0.99, 0], 0.095, 0.050), 0.08);
-    d = smin(d, limb(x, y, z, [-0.20, 0.87, 0], [-0.40, 0.76, 0], 0.085, 0.022), 0.08);
+    const o = Math.abs(z);
+    let d = ball(x, y, z, -0.05, 0.895, 0, 0.255, 0.125, 0.105);
+    d = smin(d, ball(x, y, z, 0.105, 0.925, 0, 0.125, 0.112, 0.092), 0.09);
+    d = smin(d, limb(x, y, z, [0.10, 0.93, 0], [0.20, 1.00, 0], 0.085, 0.046), 0.08);
+    d = smin(d, limb(x, y, z, [-0.22, 0.90, 0], [-0.42, 0.83, 0], 0.075, 0.020), 0.08);
+    // Folded wings, and thighs feathered down to the knee.
+    d = smin(d, ball(x, y, o, -0.08, 0.930, 0.078, 0.245, 0.092, 0.042), 0.035);
+    d = smin(d, limb(x, y, o, [-0.01, 0.84, 0.045], [-0.02, 0.665, 0.050], 0.056, 0.018), 0.05);
     for (let i = 1; i < neck.length; i++) d = smin(d, limb(x, y, z, neck[i - 1], neck[i], 0.040 - i * 0.0028, 0.038 - i * 0.0028), 0.025);
     return smin(d, ball(x, y, z, 0.348, 1.512, 0, 0.048, 0.034, 0.030), 0.02);
   };
   const m = modeller(66);
-  m.ink([1, 1, 1], CLOTH).add(sculptGeometry(sdf, [-0.48, 0.68, -0.17, 0.44, 1.58, 0.17], 0.016, (x, y) => {
+  m.ink([1, 1, 1], CLOTH).add(sculptGeometry(sdf, [-0.50, 0.62, -0.17, 0.44, 1.58, 0.17], 0.0135, (x, y) => {
     if (x > 0.315 && y > 1.522 && x < 0.385) return [0.66, 0.045, 0.03];
     if (y > 1.10 && y < 1.50 && x < 0.40) return y > 1.44 && x < 0.30 ? white : black;
-    return x < -0.27 ? black : white;
+    const under = 0.86 + 0.14 * smooth(y, 0.76, 0.92);
+    return white.map((c) => c * under);
   }));
-  m.ink(black, PETAL);
-  for (let i = 0; i < 9; i++) m.at(-0.24, 0.86 - i * 0.004, (i - 4) * 0.018, () => m.sheet(1, 5, (u, v) => [-0.30 * v, 0.05 * Math.sin(v * 2.6) - 0.25 * v * v, (u - 0.5) * 0.045 * (1 - v * 0.7) + (i - 4) * 0.010 * v]));
+  // Each wing wears four courses of feathers, laid like shingles from the back up.
+  const plume = (base, len, wide, lift, sag, s, color, flare = 0) => m.ink(color, CLOTH).sheet(4, 6, (u, v) => {
+    const w = wide * Math.sqrt(Math.max(0, 1 - v ** 5)) * (0.55 + 0.45 * Math.min(1, v * 3)), a = (u - 0.5) * 2;
+    return [base[0] - len * v, base[1] + a * w / 2 * 0.92 - sag * v * v, base[2] + s * (lift * v + 0.006 * (1 - a * a) + flare * v * v - 0.012 * a * w / 0.06)];
+  });
+  for (const s of [-1, 1]) for (let row = 3; row >= 0; row--) for (let i = 0; i < 8 - row; i++) {
+    const x = -0.235 + i * 0.052 + row * 0.022, y = 0.868 + row * 0.036, k = 1 - ((x + 0.08) / 0.27) ** 2 - ((y - 0.93) / 0.115) ** 2;
+    plume([x, y, s * (0.080 + 0.046 * Math.sqrt(Math.max(0, k)))], 0.115 - row * 0.012, 0.062, 0.006, 0.020, s, white.map((c) => c * (0.84 + 0.05 * row + 0.05 * ((i * 0.618) % 1))));
+  }
+  // The black plumes that fall over the tail belong to the wings, not to the tail.
+  for (const [n, len, y, tone] of [[6, 0.30, 0.900, 1.6], [7, 0.37, 0.935, 1.2], [6, 0.33, 0.960, 0.9]]) for (let i = 0; i < n; i++) {
+    const a = (i / (n - 1) - 0.5) * 2;
+    m.ink(black.map((c) => c * tone * (0.8 + 0.5 * ((i * 0.618) % 1))), CLOTH).sheet(3, 8, (u, v) => {
+      const w = 0.062 * (1 - 0.55 * v) * Math.sqrt(Math.max(0, 1 - v ** 6)), b = u - 0.5;
+      return [-0.185 - len * v * (1 - 0.12 * a * a), y - 0.028 * a * a + 0.085 * Math.sin(v * 2.3) - 0.30 * v * v * (0.8 + 0.3 * Math.abs(a)) - 0.012 * b * b * 4, a * (0.070 + 0.018 * Math.sin(v * 3)) + b * w];
+    });
+  }
   m.ink([0.55, 0.52, 0.36], PAINT).add(new THREE.ConeGeometry(0.013, 0.165, 7).rotateZ(-Math.PI / 2 - 0.06), 0.465, 1.502, 0);
   m.ink([0.01, 0.01, 0.01], PAINT).orb(0.0065, 0.372, 1.520, 0.024).orb(0.0065, 0.372, 1.520, -0.024);
-  m.ink([0.06, 0.06, 0.065], PAINT);
-  m.tube([[0.02, 0.80, 0.045], [-0.015, 0.45, 0.05], [0.02, 0.0, 0.05]], 0.014, 0.010, 7, 10).tube([[-0.02, 0.80, -0.045], [0.05, 0.46, -0.05], [-0.02, 0.02, -0.05]], 0.014, 0.010, 7, 10);
-  for (const [x, z] of [[0.02, 0.05], [-0.02, -0.05]]) for (const a of [-0.5, 0, 0.5, Math.PI]) m.tube([[x, 0.02, z], [x + Math.cos(a) * 0.05, 0.012, z + Math.sin(a) * 0.05], [x + Math.cos(a) * 0.10, 0.0, z + Math.sin(a) * 0.09]], 0.006, 0.003, 4, 4);
+  // Legs down to the gravel: shin, the joint that bends backwards, long toes spread flat.
+  for (const [s, back, foot] of [[1, -0.052, 0.012], [-1, -0.020, -0.030]]) {
+    const z = s * 0.050, knee = [back, 0.395, z];
+    m.ink(leg, PAINT).tube([[-0.018, 0.69, z], [(back - 0.018) / 2, 0.545, z], knee], 0.0125, 0.0105, 8, 6).orb(0.0185, ...knee, 1, 1.35, 1, 8);
+    m.tube([knee, [(back + foot) / 2 + 0.004, 0.20, z], [foot, 0.026, z]], 0.0105, 0.0100, 8, 6).orb(0.015, foot, 0.022, z, 1.2, 0.8, 1.2, 7);
+    for (const [a, l] of [[-0.55 * s - 0.1, 0.105], [0, 0.125], [0.55 * s + 0.1, 0.105], [Math.PI, 0.05]]) {
+      const c = Math.cos(a), q = Math.sin(a);
+      m.tube([[foot, 0.022, z], [foot + c * l * 0.4, 0.024, z + q * l * 0.4], [foot + c * l * 0.75, 0.012, z + q * l * 0.75], [foot + c * l, 0.004, z + q * l]], 0.0085, 0.004, 6, 6);
+    }
+  }
   const mesh = new THREE.InstancedMesh(m.build(), craftVariant({
     bend: /* glsl */ `
       // Long stillness, a slow bow to the water, and up again.
@@ -445,7 +481,7 @@ function cranes() {
       pos = hinge + d;`,
   }), 3);
   const M = new THREE.Matrix4();
-  [[153.4, 74.6, 2.5, 1.02], [151.4, 73.4, -0.6, 0.94], [103.6, 71.6, -0.2, 1.0]].forEach(([x, z, a, s], i) => mesh.setMatrixAt(i, M.makeRotationY(a).scale(V(s, s, s)).setPosition(x, Math.max(-0.42, terrainHeight(x, z)), z)));
+  CRANES.forEach(([x, z, a, s], i) => mesh.setMatrixAt(i, M.makeRotationY(a).scale(V(s, s, s)).setPosition(x, terrainHeight(x, z) - 0.006, z)));
   mesh.computeBoundingSphere();
   mesh.boundingSphere.radius += 1;
   mesh.name = 'Water garden · cranes';

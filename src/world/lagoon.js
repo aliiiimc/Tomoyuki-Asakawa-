@@ -13,10 +13,13 @@ export const BRIDGE = { x: 152.7, z: 49.2, length: 15.4, width: 2.5, rise: 2.5, 
 
 export const STAGE = { x: 129, z: 83, radius: 4.3, y: 0.74 }; // the harp's deck
 export const VERANDA = { x: 112.4, z: 111.2, rotY: -0.5, y: 1.24 };
-export const STALL = { x: 101.6, z: 63.2, rotY: 2.72 };
+export const STALL = { x: 101.6, z: 63.2, rotY: 2.72, y: 1.97 };
 // A spring leaves the hill, drops into a basin, slips under the path and falls again.
-export const FALLS = { z: 86.6, lip: [80.9, 7.3], pool: [83.6, 2.05], slab: [87.45, 2.62], mouth: 91.2 };
+export const FALLS = { z: 86.6, lip: [80.9, 7.3], pool: [83.6, 1.94], slab: [87.45, 2.24], mouth: 91.2 };
 export const ISLET = { x: 144.5, z: 77, r: 3.4 };
+// Stones cross the shallows to the islet, on a shoal wide enough for two cranes.
+export const FORD = [[163.6, 78.2], [161.4, 77.4], [159.3, 77.9], [157.0, 77.2], [154.9, 77.6], [152.6, 76.8], [150.4, 77.3], [148.6, 76.7]];
+export const CRANES = [[153.5, 74.5, 2.5, 1.02], [151.3, 73.5, -0.6, 0.94], [103.6, 71.6, -0.2, 1.0]];
 export const BOAT = { x: 134.6, z: 85.6 };
 export const CHERRY = { x: 170.4, z: 80.5 };
 export const GINKGO = { x: 80.6, z: 76.4 };
@@ -36,6 +39,27 @@ export const GARDEN_TRAILS = [
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const softMin = (a, b, span) => { const w = Math.max(0, 1 - Math.abs(a - b) / span); return Math.min(a, b) - span * 0.25 * w * w; };
+
+/** GLSL: how wet the spray of the fall keeps the stone around it. */
+export const SPRAY = /* glsl */ `
+float fallSpray(vec3 p){
+  vec2 q = (p.xz - vec2(${(FALLS.lip[0] + 1).toFixed(2)}, ${FALLS.z.toFixed(2)})) * vec2(0.75, 0.62);
+  return (1.0 - smoothstep(0.7, 1.9, length(q))) * smoothstep(0.5, 1.5, p.y) * (1.0 - smoothstep(6.0, 7.6, p.y));
+}
+`;
+/** The axis of the spring: it wanders a little on its way down. */
+export const streamAxis = (x) => FALLS.z + 0.35 * Math.sin(x * 0.9) * smooth(82.5, 84.5, x);
+/** 1 in the bed of the spring, under its water: gravel, and nothing that grows. */
+export function streamBed(x, z) {
+  if (x < 81.8 || x > 93) return 0;
+  return (1 - smooth(1.5, 2.3, Math.abs(z - streamAxis(x)))) * (1 - smooth(91.5, 93, x));
+}
+/** Level ground cut into the hill for the flower barrow: 1 on it, 0 on the slope. */
+export function terrace(x, z) {
+  const c = Math.cos(STALL.rotY), s = Math.sin(STALL.rotY), dx = x - STALL.x, dz = z - STALL.z;
+  const a = Math.abs(dx * c - dz * s + 0.35) - 2.75, b = Math.abs(dx * s + dz * c - 0.35) - 1.15;
+  return 1 - smooth(0.9, 4.0, Math.hypot(Math.max(a, 0), Math.max(b, 0)));
+}
 
 /** Metres to the edge of the lagoon along the ray from its centre: negative over water. */
 export function shoreDistance(x, z) {
@@ -65,17 +89,22 @@ export function gardenGround(x, z) {
   return (1 - smooth(16, 30, d)) * smooth(41, 47, z) * (1 - smooth(176, 184, x));
 }
 
+/** A bar of sand and turf closes the lagoon to the north, with one strand on the
+ * sea side that never runs straight. It is laid before the skerries, so that they
+ * stand in it whole: cut along a line, a rock leaves a spike. */
+export function layBar(x, z, h, broad, fine) {
+  if (x < 100 || x > 190 || z > 64) return h;
+  const strand = 34.2 + 2.3 * Math.sin(x * 0.083 + 1.1) + 1.1 * Math.sin(x * 0.21) + 3 * fine;
+  const bar = 2.05 + 0.9 * broad + 0.75 * fine + 0.45 * Math.sin(x * 0.17 + z * 0.12);
+  const facing = Math.max((z - strand) * (z < strand ? 0.13 : 0.155), -2.3);
+  const over = smooth(100, 116, x) * (1 - smooth(178, 190, x));
+  return h + (softMin(Math.max(h, bar), facing, 1.6) - h) * over;
+}
+
 /** The relief of the island with the lagoon opened in it. */
 export function carveLagoon(x, z, h, broad, fine) {
   if (x < 58 || x > 200 || z < 24 || z > 156) return h;
   const d = shoreDistance(x, z);
-  // A bar of sand and turf closes the lagoon to the north, with one strand
-  // on the sea side that never runs straight.
-  const strand = 34.2 + 2.3 * Math.sin(x * 0.083 + 1.1) + 1.1 * Math.sin(x * 0.21) + 3 * fine;
-  const bar = 2.05 + 0.9 * broad + 0.75 * fine + 0.45 * Math.sin(x * 0.17 + z * 0.12);
-  const facing = (z - strand) * (z < strand ? 0.13 : 0.155);
-  const over = smooth(100, 116, x) * (1 - smooth(178, 190, x));
-  if (z < 64 && over > 0) h += (softMin(Math.max(h, bar), facing, 1.6) - h) * over;
   if (d < 40) {
     const bank = d > 0
       ? 0.05 + 0.135 * d + 0.0215 * d * d + 0.25 * fine * smooth(0, 4, d)
@@ -85,16 +114,34 @@ export function carveLagoon(x, z, h, broad, fine) {
   // A turtle's back of turf in the middle: a place for a lantern and a pine.
   const ix = x - ISLET.x, iz = z - ISLET.z, ir = Math.hypot(ix, iz * 1.25) / ISLET.r;
   if (ir < 2.2) h = Math.max(h, 1.12 - 1.05 * ir * ir - 0.25 * fine);
+  // The shoal under the ford, and the bank of gravel where the cranes fish.
+  if (d < 3 && x > 144 && x < 168 && z > 66 && z < 88) {
+    let ford = 99;
+    for (let i = 1; i < FORD.length; i++) {
+      const [ax, az] = FORD[i - 1], ux = FORD[i][0] - ax, uz = FORD[i][1] - az, k = clamp(((x - ax) * ux + (z - az) * uz) / (ux * ux + uz * uz), 0, 1);
+      ford = Math.min(ford, Math.hypot(x - ax - ux * k, z - az - uz * k));
+    }
+    const wade = Math.max(0, Math.hypot((x - 152.4) / 1.35, z - 74.1) - 1.5);
+    h = -softMin(-h, -Math.max(-0.5 - 0.10 * ford * ford, -0.21 - 0.03 * fine - 0.16 * wade * wade), 0.5);
+  }
   if (z < 74) {
     const c = inletDistance(x, z);
     if (c < 16) h = softMin(h, -1.75 + 1.75 * (c / INLET.half) ** 1.7, 1.9);
   }
-  // The bed of the spring: a wall, a basin, and a step down to the lagoon.
-  const away = Math.abs(z - FALLS.z - 0.35 * Math.sin(x * 0.9));
-  if (x > 78 && x < 95 && away < 5) {
-    const bed = x < 81.6 ? 7.1 : x < 86 ? 1.72 : x < 89 ? 1.66 - 0.1 * (x - 86) : 1.36 - 0.75 * (x - 89);
-    h += (Math.min(h, Math.max(bed, -1.6)) - h) * (1 - smooth(1.5, 3.1, away));
+  // The bed of the spring: a wall, a basin, and a step down to the lagoon. Its
+  // banks always stand a hand above the water they hold.
+  const away = Math.abs(z - streamAxis(x));
+  if (x > 78 && x < 95 && away < 6.5) {
+    // The shoulder of rock it leaves the hill by, with a raised rim on each side.
+    const rim = 7.12 + 0.42 * smooth(1.2, 2.2, away);
+    h += Math.max(0, rim - h) * (1 - smooth(81.3, 82.2, x)) * (1 - smooth(2.6, 6.2, away));
+    const bank = 2.22 - 0.05 * Math.max(0, x - 87.4);
+    h += Math.max(0, bank - h) * smooth(81, 83, x) * (1 - smooth(89.2, 91.4, x)) * (1 - smooth(2.9, 6.4, away));
+    const bed = x < 81.6 ? 7.1 : x < 86 ? 1.45 : x < 89.5 ? 1.32 : x < 90.5 ? 0.05 : -0.30 - 0.75 * (x - 91);
+    h += (Math.min(h, Math.max(bed, -1.6)) - h) * (1 - smooth(1.5, 2.9, away));
   }
+  const level = terrace(x, z);
+  if (level > 0) h += (STALL.y - h) * level;
   return h;
 }
 

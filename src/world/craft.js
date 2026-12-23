@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { U } from '../engine/uniforms.js';
 import { NOISE, COMMON_UNIFORMS, SKY, FOG, PAINTERLY_LIGHT, WIND } from '../gl/chunks.js';
+import { SPRAY } from './lagoon.js';
 import { createBarkTexture, createCedarWoodTexture, createTerrainDetailTexture } from './textures.js';
 
 // One material for every made thing of the water garden. The kind of matter is
@@ -76,6 +77,12 @@ ${FOG}
 ${PAINTERLY_LIGHT}
 ${LAMPLIGHT}
 uniform sampler2D uWoodMap, uBarkMap, uDetailMap;
+${SPRAY}
+// Slope of the stone's grain in x and y, and its height in z.
+vec3 grainAt(vec2 q){
+  float g = texture2D(uDetailMap, q).g;
+  return vec3(g - texture2D(uDetailMap, q + vec2(0.007, 0.0)).g, g - texture2D(uDetailMap, q + vec2(0.0, 0.007)).g, g);
+}
 varying vec3 vWorld, vNormal, vColor, vLocal;
 varying vec2 vUv;
 flat varying float vKind;
@@ -109,15 +116,23 @@ void main(){
     float weave = 0.94 + 0.06 * near * sin(vUv.x * 210.0) * sin(vUv.y * 260.0);
     albedo *= weave; thin = 0.75; rough = 0.92;
   } else if (kind == 4){
-    vec2 q = vec2(vWorld.x * 0.30 + vWorld.z * 0.23, vWorld.y * 0.34 + vWorld.z * 0.15);
-    float g = texture2D(uDetailMap, q).g, gx = texture2D(uDetailMap, q + vec2(0.008, 0.0)).g, gy = texture2D(uDetailMap, q + vec2(0.0, 0.008)).g;
-    float soft = texture2D(uDetailMap, vWorld.xz * 0.35).b;
-    N = normalize(N + vec3((g - gx) * 1.1, (g - gy) * 0.8, (g - gx) * 0.9));
-    albedo *= 0.50 + 0.55 * g;
-    albedo = mix(albedo, vec3(0.085, 0.155, 0.050) * (0.7 + 0.7 * soft), smoothstep(0.45, 0.88, N.y + 0.35 * (soft - 0.5)) * smoothstep(0.30, 0.9, vWorld.y) * 0.85);
-    float wet = smoothstep(0.40, 0.02, vWorld.y);
+    // The grain is laid from three sides and blended, so that it stretches on none.
+    vec3 side = pow(abs(N), vec3(5.0));
+    side /= side.x + side.y + side.z;
+    vec3 q = vWorld * vec3(0.33, 0.40, 0.33) + 0.05 * vnoise(vWorld.xz * 0.9 + vWorld.y);
+    vec3 gx = side.x > 0.02 ? grainAt(q.zy) : vec3(0.0), gy = side.y > 0.02 ? grainAt(q.xz + 0.37) : vec3(0.0), gz = side.z > 0.02 ? grainAt(q.xy + 0.71) : vec3(0.0);
+    float g = gx.z * side.x + gy.z * side.y + gz.z * side.z;
+    float face = N.y;
+    N = normalize(N + 1.25 * (vec3(0.0, gx.y, gx.x) * side.x + vec3(gy.x, 0.0, gy.y) * side.y + vec3(gz.x, gz.y, 0.0) * side.z) * (0.35 + 0.65 * near));
+    albedo *= 0.34 + 1.05 * g;
+    // Moss takes to the shade and the hollows; dressed stone, the pale one, is swept and walked on.
+    float patchy = fbm3(vWorld.xz * 1.3 + vWorld.y * 0.9), soft = texture2D(uDetailMap, vWorld.xz * 0.9).b, dressed = smoothstep(0.29, 0.325, vColor.r);
+    float moss = smoothstep(0.42, 0.80, face * 0.72 + 0.62 * (patchy - 0.32) + 0.30 * (0.55 - g)) * smoothstep(0.25, 0.8, vWorld.y) * mix(0.88, 0.0, dressed);
+    moss = max(moss, dressed * 0.55 * smoothstep(0.52, 0.72, patchy) * smoothstep(0.6, 0.2, g));
+    albedo = mix(albedo, mix(vec3(0.060, 0.100, 0.030), vec3(0.150, 0.190, 0.060), soft), moss);
+    float wet = max(smoothstep(0.40, 0.02, vWorld.y), 0.85 * fallSpray(vWorld));
     albedo *= mix(1.0, 0.42, wet);
-    rough = mix(0.85, 0.20, wet); ao = 0.6 + 0.4 * g;
+    rough = mix(0.85, 0.20, wet); ao = 0.55 + 0.45 * smoothstep(0.1, 0.7, g);
   } else if (kind == 5){
     float flicker = 0.93 + 0.07 * sin(uTime * 4.3 + vLocal.x * 3.0) * sin(uTime * 2.9 + vLocal.z * 5.0);
     float rib = 0.80 + 0.20 * smoothstep(0.0, 0.12, abs(fract(vUv.y * 9.0) - 0.5));

@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { obstacleField } from './coastalCraft.js';
 import { craftMaterial, duskUniform, lampUniform } from './craft.js';
-import { boatGeometry, bridgeFloor, buildGardenCraft, hammockGeometry, HOOKS, planksFloor, slabFloor, stageFloor, steppingFloor, verandaFloor, verandaWorld } from './gardenCraft.js';
+import { boatGeometry, bridgeFloor, buildGardenCraft, hammockGeometry, HOOKS, planksFloor, slabFloor, stageFloor, stallContacts, steppingFloor, verandaFloor, verandaWorld } from './gardenCraft.js';
 import { gardenPlants } from './gardenPlants.js';
 import { gardenLife } from './gardenLife.js';
 import { createHarp } from './harp.js';
+import { contactShadows } from './contact.js';
 import { gardenPlay } from './gardenPlay.js';
 import { onLayers, MIRROR, SHADOW } from '../render/layers.js';
 import { FALLS, ISLET, LAGOON, STAGE, nearGarden, shoreDistance } from './lagoon.js';
@@ -14,13 +15,20 @@ import { terrainHeight } from './terrain.js';
 export function createGarden({ lowPower = false } = {}) {
   const group = new THREE.Group();
   group.name = 'Water garden';
-  const obstacles = obstacleField(), solid = obstacles.add, craft = craftMaterial();
+  const obstacles = obstacleField(), craft = craftMaterial(), contacts = [];
+  // Whatever stands on the ground darkens it: without that it seems to hover.
+  const solid = (x, z, y0, y1, r) => {
+    obstacles.add(x, z, y0, y1, r);
+    if (r < 1.4 && terrainHeight(x, z) > 0.05) contacts.push([x, z, r * 1.9 + 0.12, r * 1.9 + 0.12, 0, 0.62]);
+  };
   const plants = gardenPlants(solid, { lowPower });
   for (const [name, geometry] of buildGardenCraft(solid)) {
     const mesh = new THREE.Mesh(geometry, craft);
     mesh.name = name;
     group.add(mesh);
   }
+  contacts.push(...stallContacts());
+  const footing = contactShadows(contacts);
   const wood = new THREE.Mesh(plants.wood, craft);
   wood.name = 'Water garden · trunks';
   group.add(wood, plants.group);
@@ -36,7 +44,7 @@ export function createGarden({ lowPower = false } = {}) {
   const play = gardenPlay({ boat, hammock, harp, life });
   group.add(hammock, boat, harp.group, life.solid, play.group);
   onLayers(group, SHADOW, MIRROR);
-  group.add(life.group);
+  group.add(life.group, footing);
   // What lies flat on the water or hides in the grass has no reflection worth
   // drawing twice, and nothing this small is worth drawing at all from the hill.
   const fine = [];

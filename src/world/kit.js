@@ -260,6 +260,43 @@ export function mendNormals(g) {
   return g;
 }
 
+/**
+ * A quarried stone: a ball cut by a few planes, its edges worn round. It has faces
+ * and a stance, where a noisy sphere only ever looks like a potato.
+ */
+export function crag(seed, rx, ry, rz, detail = 4) {
+  const r = rng(seed), g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position, cuts = [];
+  for (let i = 0; i < 11; i++) {
+    const y = 1 - 2 * (i + 0.6 * r() + 0.2) / 11, a = i * 2.39996 + r() * 1.3, s = Math.sqrt(1 - y * y);
+    cuts.push([Math.cos(a) * s, y, Math.sin(a) * s, 0.56 + 0.34 * r()]);
+  }
+  const lean = 0.5 * (r() - 0.5), turn = r() * 6.28, bed = 4 + 3 * r(), o = r() * 20;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    let q = 1;
+    for (const [a, b, c, d] of cuts) q += Math.max(0, (x * a + y * b + z * c) / d) ** 20;
+    // Beds of harder and softer stone run through it at a slant.
+    const seam = Math.sin((y + 0.35 * (x * Math.cos(turn) + z * Math.sin(turn))) * bed + turn);
+    const chip = Math.sin(x * 5.1 + o) * Math.sin(y * 4.3 - o) * Math.sin(z * 5.7 + 2 * o) + 0.5 * Math.sin(x * 11 - o) * Math.sin(y * 9 + z * 8 + o);
+    const f = q ** (-1 / 20) * (1 + 0.024 * seam + 0.034 * chip) * 1.10;
+    p.setXYZ(i, (x * f + lean * y * f * 0.4) * rx, y * f * ry, z * f * rz);
+  }
+  return worn(g, 0.2);
+}
+
+/** Icosahedra come unwelded: average the normals, keeping some of each face. */
+function worn(g, edge) {
+  g.computeVertexNormals();
+  const p = g.attributes.position, n = g.attributes.normal, seen = new Map();
+  const key = (i) => `${p.getX(i).toFixed(3)},${p.getY(i).toFixed(3)},${p.getZ(i).toFixed(3)}`;
+  for (let i = 0; i < p.count; i++) { const k = key(i), s = seen.get(k) || [0, 0, 0]; s[0] += n.getX(i); s[1] += n.getY(i); s[2] += n.getZ(i); seen.set(k, s); }
+  for (let i = 0; i < p.count; i++) {
+    const s = seen.get(key(i)), l = Math.hypot(...s) || 1, w = 1 - edge;
+    n.setXYZ(i, n.getX(i) * edge + w * s[0] / l, n.getY(i) * edge + w * s[1] / l, n.getZ(i) * edge + w * s[2] / l);
+  }
+  return g;
+}
+
 /** A water-worn boulder: chiselled, lobed, flat enough to sit in the ground. */
 export function boulder(seed, rx, ry, rz, detail = 3) {
   const r = rng(seed), g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position;
@@ -270,10 +307,5 @@ export function boulder(seed, rx, ry, rz, detail = 3) {
     const f = 1 + n + Math.round((x * 0.6 + y * 0.8 + z * 0.3) * 2.6) * 0.045;
     p.setXYZ(i, x * f * rx, (y > 0.3 ? 0.3 + (y - 0.3) * 0.66 : y) * f * ry, z * f * rz);
   }
-  g.computeVertexNormals();
-  // Icosahedra come unwelded: average the normals so the stone reads as worn.
-  const seen = new Map(), n = g.attributes.normal, key = (i) => `${p.getX(i).toFixed(3)},${p.getY(i).toFixed(3)},${p.getZ(i).toFixed(3)}`;
-  for (let i = 0; i < p.count; i++) { const k = key(i), s = seen.get(k) || [0, 0, 0]; s[0] += n.getX(i); s[1] += n.getY(i); s[2] += n.getZ(i); seen.set(k, s); }
-  for (let i = 0; i < p.count; i++) { const s = seen.get(key(i)), l = Math.hypot(...s); n.setXYZ(i, n.getX(i) * 0.3 + 0.7 * s[0] / l, n.getY(i) * 0.3 + 0.7 * s[1] / l, n.getZ(i) * 0.3 + 0.7 * s[2] / l); }
-  return g;
+  return worn(g, 0.3);
 }

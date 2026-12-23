@@ -223,8 +223,15 @@ const blade = (m, a, h, w, out, color, tip = color) => m.at(0, 0, 0, () => {
   }
 }, { ry: a });
 
+/** What stands in the water has stems that go down to the mud, however deep it is. */
+function rootstock(m, n, depth) {
+  m.ink([0.055, 0.105, 0.045], PETAL);
+  for (let i = 0; i < n; i++) { const a = i * 2.4, q = 0.030 + 0.012 * (i % 3); m.tube([[Math.cos(a) * q * 0.7, -depth, Math.sin(a) * q * 0.7], [Math.cos(a) * q * 1.3, -depth / 2, Math.sin(a) * q * 1.3], [Math.cos(a) * q, 0.05, Math.sin(a) * q]], 0.009, 0.010, 4, 3); }
+}
+
 function iris() {
   const m = modeller(31);
+  rootstock(m, 7, 0.95);
   for (let i = 0; i < 9; i++) blade(m, i * 2.4, 0.52 + 0.24 * ((i * 0.618) % 1), 0.034, 0.12 + 0.05 * (i % 3), [0.045, 0.12, 0.05], [0.16, 0.30, 0.10]);
   for (const [k, [x, z, h]] of [[0, [0.02, 0.0, 0.84]], [1, [-0.09, 0.06, 0.70]]]) {
     m.ink([0.09, 0.20, 0.06], PETAL).tube([[x * 0.3, 0, z * 0.3], [x * 0.8, h * 0.5, z * 0.8], [x, h, z]], 0.008, 0.006, 5, 4);
@@ -242,6 +249,7 @@ function iris() {
 }
 function cattail() {
   const m = modeller(32);
+  rootstock(m, 8, 0.85);
   for (let i = 0; i < 11; i++) blade(m, i * 2.4, 1.05 + 0.5 * ((i * 0.618) % 1), 0.026, 0.20 + 0.10 * (i % 3), [0.05, 0.11, 0.045], [0.26, 0.30, 0.12]);
   for (const [x, z, h] of [[0.03, 0.02, 1.42], [-0.08, 0.05, 1.20], [0.06, -0.09, 1.30]]) {
     m.ink([0.16, 0.21, 0.08], PETAL).tube([[x * 0.4, 0, z * 0.4], [x, h, z]], 0.007, 0.004, 5, 4);
@@ -429,7 +437,7 @@ export function gardenPlants(solid, { lowPower = false } = {}) {
   for (let i = 0; i < 1400 && irises.length < (lowPower ? 90 : 190); i++) {
     const k = 1 + Math.floor(r() * (PLANKS.length - 2)), [ax, az] = PLANKS[k - 1], [bx, bz] = PLANKS[k], t = r(), side = (r() < 0.5 ? -1 : 1) * (0.95 + 1.5 * r() * r());
     const L = Math.hypot(bx - ax, bz - az), x = ax + (bx - ax) * t - (bz - az) / L * side, z = az + (bz - az) * t + (bx - ax) / L * side, y = terrainHeight(x, z);
-    if (z < 97 || y > 0.5 || PLANKS.some(([px, pz], j) => j && nearSegment(x, z, PLANKS[j - 1], [px, pz]) < 0.75)) continue;
+    if (z < 97 || y > 0.5 || y < -1.15 || PLANKS.some(([px, pz], j) => j && nearSegment(x, z, PLANKS[j - 1], [px, pz]) < 0.75)) continue;
     irises.push([x, Math.max(y, -0.38), z, 0.95 + 0.35 * r() + Math.max(0, -0.1 - Math.max(y, -0.38)) * 0.8, r() * TAU]);
   }
   for (let i = 0; i < 2600; i++) {
@@ -438,7 +446,7 @@ export function gardenPlants(solid, { lowPower = false } = {}) {
     if (Math.abs(va) < 3.6 && vb < 3.6 && vb > -9) continue;
     if (Math.hypot(x - INLET.from[0], z - INLET.from[1]) < 8 || Math.hypot(x - WILLOW.x, z - WILLOW.z) < 2) continue;
     const clump = Math.sin(a * 7 + 1) * Math.sin(a * 13);
-    if (d > -2.6 && d < 0.5 && clump > 0.35 && cattails.length < (lowPower ? 50 : 110)) cattails.push([x, Math.max(y, -0.5), z, 0.85 + 0.45 * r(), r() * TAU]);
+    if (d > -2.6 && d < 0.5 && y > -1.1 && clump > 0.35 && cattails.length < (lowPower ? 50 : 110)) cattails.push([x, Math.max(y, -0.5), z, 0.85 + 0.45 * r(), r() * TAU]);
     else if (d > -1.2 && d < 0.5 && clump < -0.42 && irises.length < (lowPower ? 130 : 270)) irises.push([x, Math.max(y, -0.3), z, 0.9 + 0.3 * r(), r() * TAU]);
     else if (d > 1 && d < 9 && y > 0.25 && terrainNormal(x, z).y > 0.6 && pathInfo(x, z).dist > 1.4 && ferns.length < (lowPower ? 60 : 150) && x < 118) ferns.push([x, y - 0.02, z, 0.8 + 0.7 * r(), r() * TAU]);
   }

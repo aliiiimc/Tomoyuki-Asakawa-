@@ -49,6 +49,15 @@ export function createTerrainDetailTexture() {
   }
 
   const tau = Math.PI * 2;
+  // Tileable value noise. The rock needs it: sines, however warped, end up in a grid.
+  const lattice = Float32Array.from({ length: 64 * 64 }, r);
+  const vn = (u, v, f, o) => {
+    const x = u * f, y = v * f, i = Math.floor(x), j = Math.floor(y), s = x - i, t = y - j;
+    const a = s * s * (3 - 2 * s), b = t * t * (3 - 2 * t), m = (n) => ((n % f) + f) % f;
+    const at = (p, q) => lattice[((m(p) + o * 7) & 63) + 64 * ((m(q) + o * 13) & 63)];
+    return (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b;
+  };
+  const ridge = (n, w) => Math.min(1, Math.abs(n - 0.5) / w);
   const pnoise = (u, v, fx, fy, ph) => Math.sin(u * fx * tau + ph) * Math.cos(v * fy * tau - ph * 0.7);
 
   for (let y = 0; y < S; y++) {
@@ -64,13 +73,15 @@ export function createTerrainDetailTexture() {
       let sand = rip * 0.78 + Math.abs(grain) * 0.22;
 
       // G: Stratified rock cracks & angular facets
-      const s1 = pnoise(u, v, 4, 9, 0.4) * 0.5 + pnoise(u, v, 8, 19, 1.9) * 0.3 + pnoise(u, v, 17, 31, 3.2) * 0.2;
-      const crack1 = Math.abs(Math.sin((v * 7 + u * 2 + s1 * 0.38) * Math.PI));
-      const crack2 = Math.abs(Math.sin((u * 5 - v * 3 + s1 * 0.45) * Math.PI));
-      const rock = Math.pow(Math.min(1, crack1 * 1.25), 0.45) * Math.pow(Math.min(1, crack2 * 1.35), 0.35) * (0.78 + 0.22 * Math.abs(grain));
+      const wu = u + 0.10 * (vn(u, v, 4, 1) - 0.5) + 0.035 * (vn(u, v, 11, 2) - 0.5), wv = v + 0.10 * (vn(u, v, 4, 3) - 0.5) + 0.035 * (vn(u, v, 11, 4) - 0.5);
+      const mass = 0.34 * vn(wu, wv, 5, 5) + 0.25 * vn(wu, wv, 12, 6) + 0.22 * vn(wu, wv, 27, 7) + 0.19 * vn(u, v, 60, 8);
+      // Cracks open and close again: one that went all the way round would read as a drawing.
+      const run1 = Math.min(1, Math.max(0, vn(u, v, 7, 12) * 3.2 - 0.85)), run2 = Math.min(1, Math.max(0, vn(u, v, 10, 13) * 3.2 - 0.95));
+      const crack1 = 1 - run1 * (1 - ridge(vn(wu, wv, 6, 9), 0.055 + 0.05 * vn(u, v, 9, 10))), crack2 = 1 - run2 * (1 - ridge(vn(wu, wv, 13, 11), 0.05));
+      const rock = Math.max(0, Math.min(1, 0.36 + 0.72 * (mass - 0.18))) * (0.52 + 0.48 * Math.sqrt(crack1)) * (0.80 + 0.20 * Math.sqrt(crack2));
 
       // B: Botanical meadow clover/moss clusters
-      const m1 = 0.5 + 0.28 * pnoise(u, v, 5, 5, 0.7) + 0.18 * pnoise(u, v, 13, 11, 2.1) + 0.12 * pnoise(u, v, 29, 27, 4.3);
+      const m1 = 0.5 + 0.55 * (vn(wu, wv, 6, 14) - 0.5) + 0.36 * (vn(wu, wv, 14, 15) - 0.5) + 0.26 * (vn(u, v, 31, 16) - 0.5) + 0.16 * (vn(u, v, 63, 17) - 0.5);
       const moss = Math.max(0, Math.min(1, m1 * 0.85 + Math.abs(grain) * 0.15));
 
       // A: Cobble / gravel / stepping stone height

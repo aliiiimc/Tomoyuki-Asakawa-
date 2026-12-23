@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import {
-  modeller, boulder, sculptGeometry, smin, ball, limb, rng,
+  modeller, boulder, crag, sheetGeometry, sculptGeometry, smin, ball, limb, rng,
   PAINT, TIMBER, LACQUER, CLOTH, STONE, GLOW, METAL, PETAL, GLAZE, THATCH, BARK, REED,
 } from './kit.js';
 import { terrainHeight } from './terrain.js';
-import { BRIDGE, FALLS, INLET, ISLET, LAGOON, PLANKS, STAGE, STALL, STREAMERS, VERANDA, shoreDistance } from './lagoon.js';
+import { BRIDGE, FALLS, FORD, INLET, ISLET, LAGOON, PLANKS, STAGE, STALL, STREAMERS, VERANDA, shoreDistance, streamAxis } from './lagoon.js';
 
 // Everything built by hand around the water. Metres, linear colours.
 const CEDAR = [0.62, 0.50, 0.38], AGED = [0.42, 0.37, 0.33], DARK = [0.22, 0.155, 0.115], PALE = [0.95, 0.80, 0.60];
@@ -199,6 +199,13 @@ function veranda(m, solid) {
       const w = verandaWorld(x, 0, z);
       solid(w.x, w.z, VERANDA.y - 0.5, VERANDA.y + 2.6, 0.14);
     }
+    // Two more carry the hammock, by an iron eye each.
+    for (const s of [-1, 1]) {
+      m.ink(DARK, TIMBER).box(0.13, 2.66, 0.13, s * 2.86, 1.33, -1.5, 0, 0, 0, 0.016);
+      m.ink(IRON, METAL).rod(0.011, 0.011, 0.10, s * 2.77, 1.72, -1.5, 0, 0, Math.PI / 2).ring(0.026, 0.007, s * 2.715, 1.72, -1.5);
+      const w = verandaWorld(s * 2.86, 0, -1.5);
+      solid(w.x, w.z, VERANDA.y - 0.5, VERANDA.y + 2.6, 0.12);
+    }
     for (const z of [-2.2, 2.16]) m.ink(DARK, TIMBER).box(6.6, 0.2, 0.15, 0, 2.66, z);
     for (const x of [-2.86, 0, 2.86]) m.ink(DARK, TIMBER).box(0.15, 0.2, 5.1, x, 2.72, 0);
     hipRoof(m, 4.05, 3.35, 2.72, 2.05, 1.05);
@@ -217,7 +224,7 @@ function veranda(m, solid) {
     blind(1.0, 2.24, 2.7, 2.24, 1.55, 0.35);
     // Three glass bells, each with a strip of paper to catch the breeze.
     for (const [i, [x, c]] of [[-1.5, [0.42, 0.70, 0.80]], [0.35, [0.80, 0.42, 0.46]], [1.9, [0.55, 0.78, 0.50]]].entries()) {
-      m.ink(ROPE, CLOTH).rod(0.004, 0.004, 0.36, x, 2.34, -2.62);
+      m.ink(ROPE, CLOTH).rod(0.004, 0.004, 0.58, x, 2.45, -2.62);
       m.ink(c, GLAZE, { sway: 0.02, phase: i * 0.31 }).turn([[0.058, 0], [0.080, 0.03], [0.087, 0.075], [0.068, 0.118], [0.028, 0.142], [0, 0.145]], x, 2.05, -2.62, 16);
       m.ink(PAPER, CLOTH, { sway: (a, b) => 0.05 + 0.20 * Math.max(0, 0.02 - b), phase: i * 0.31 }).add(new THREE.PlaneGeometry(0.075, 0.30, 1, 4).translate(0, -0.2, 0), x, 2.0, -2.62);
       m.ink(ROPE, CLOTH, { sway: 0.04, phase: i * 0.31 }).rod(0.003, 0.003, 0.12, x, 2.0, -2.62);
@@ -384,14 +391,16 @@ function gift(m, x, y, z, w, h, d, paper, ribbon, ry = 0) {
 
 function stall(m, solid) {
   const y = terrainHeight(STALL.x, STALL.z);
-  // The bank slopes: whatever stands beside the barrow finds its own footing.
+  // It stands on a terrace; whatever is beside it still finds its own footing.
   const footing = (a, b) => { const p = stallWorld(a, b); return terrainHeight(p.x, p.z) - y; };
   m.at(STALL.x, y, STALL.z, () => {
     // A barrow with two tall wheels and a pair of legs.
     m.ink([0.20, 0.36, 0.34], LACQUER);
     m.box(2.5, 0.08, 1.05, 0, 0.72, 0).box(2.56, 0.17, 0.05, 0, 0.66, 0.52).box(2.56, 0.17, 0.05, 0, 0.66, -0.52).box(0.05, 0.17, 1.05, 1.27, 0.66, 0).box(0.05, 0.17, 1.05, -1.27, 0.66, 0);
-    for (const s of [-1, 1]) m.box(0.07, 0.95, 0.07, 1.08, 0.22, s * 0.42);
-    for (const s of [-1, 1]) m.at(-0.62, 0.34, s * 0.60, () => {
+    for (const s of [-1, 1]) m.box(0.07, 0.62, 0.07, 1.08, 0.29, s * 0.42).box(0.12, 0.03, 0.12, 1.08, 0.0, s * 0.42).box(0.06, 0.20, 0.10, -0.62, 0.56, s * 0.40);
+    // The wheels carry it: rims on the ground, one axle through both naves.
+    m.ink(IRON, METAL).rod(0.022, 0.022, 1.30, -0.62, 0.508, 0, 0, Math.PI / 2);
+    for (const s of [-1, 1]) m.at(-0.62, 0.508, s * 0.60, () => {
       m.ink([0.62, 0.50, 0.36], TIMBER).ring(0.47, 0.034, 0, 0, 0, 0, 0, 0, TAU, 8, 40).rod(0.07, 0.07, 0.13, 0, 0, 0, 0, Math.PI / 2);
       for (let i = 0; i < 12; i++) m.box(0.028, 0.46, 0.036, Math.sin(i * TAU / 12) * 0.24, Math.cos(i * TAU / 12) * 0.24, 0, 0, 0, -i * TAU / 12);
       m.ink(IRON, METAL).ring(0.505, 0.012, 0, 0, 0, 0, 0, 0, TAU, 6, 40);
@@ -435,12 +444,12 @@ function stall(m, solid) {
     for (let i = 0; i < 7; i++) pail(-1.02 + i * 0.34, 0.76, 0.30, kinds[i], i);
     for (let i = 0; i < 6; i++) pail(-0.86 + i * 0.345, 1.0, -0.04, kinds[7 + i], i * 2);
     for (let i = 0; i < 5; i++) pail(-0.98 + i * 0.36, 1.28, -0.33, kinds[(11 + i) % 16], i * 3);
-    for (const [i, [x, z]] of [[-1.55, 0.72], [-1.25, 1.05], [1.55, 0.82], [1.72, 0.40], [0.72, 0.98]].entries()) pail(x, footing(x, z) - 0.01, z, kinds[(i * 3 + 4) % 16], i, 1.35);
+    for (const [i, [x, z]] of [[-1.55, 0.72], [-1.25, 1.05], [1.55, 0.82], [1.72, 0.40], [0.72, 0.98]].entries()) pail(x, footing(x, z) - 0.018, z, kinds[(i * 3 + 4) % 16], i, 1.35);
     gift(m, 0.98, 1.28, -0.33, 0.24, 0.13, 0.17, [0.16, 0.30, 0.42], [0.90, 0.76, 0.40], 0.2);
     gift(m, 1.00, 1.41, -0.33, 0.16, 0.10, 0.13, [0.58, 0.50, 0.42], [0.50, 0.05, 0.08], -0.25);
     gift(m, 1.08, 1.0, -0.03, 0.15, 0.12, 0.15, [0.72, 0.30, 0.36], [0.92, 0.90, 0.84], 0.4);
     // A slate with one word on it: flower.
-    m.at(1.95, footing(1.95, 1.15), 1.15, () => {
+    m.at(1.95, footing(1.95, 1.15) - 0.015, 1.15, () => {
       m.ink([0.62, 0.50, 0.36], TIMBER);
       for (const s of [-1, 1]) { m.box(0.045, 0.98, 0.03, -0.27, 0.48, s * 0.13, 0, s * 0.27).box(0.045, 0.98, 0.03, 0.27, 0.48, s * 0.13, 0, s * 0.27).box(0.56, 0.045, 0.03, 0, 0.93, s * 0.025); }
       m.ink([0.030, 0.042, 0.040], PAINT).box(0.50, 0.66, 0.018, 0, 0.56, 0.118, 0, 0.0, 0);
@@ -458,8 +467,15 @@ function stall(m, solid) {
   const b = stallWorld(-2.35, 0.1); solid(b.x, b.z, y - 0.4, y + 1, 0.45);
 }
 
+/** Where the barrow and what surrounds it touch the terrace: x, z, reach, turn, depth. */
+export const stallContacts = () => [
+  [0, 0, 1.75, 0.95, 0.42], [-0.62, 0.60, 0.42, 0.13, 0.8], [-0.62, -0.60, 0.42, 0.13, 0.8], [1.08, 0.42, 0.17, 0.17, 0.8], [1.08, -0.42, 0.17, 0.17, 0.8],
+  [-1.55, 0.72, 0.27, 0.27, 0.85], [-1.25, 1.05, 0.27, 0.27, 0.85], [1.55, 0.82, 0.27, 0.27, 0.85], [1.72, 0.40, 0.27, 0.27, 0.85], [0.72, 0.98, 0.27, 0.27, 0.85],
+  [1.95, 1.15, 0.42, 0.26, 0.6], [-2.42, 0, 0.30, 0.95, 0.42, 0.42], [-2.64, -0.49, 0.10, 0.22, 0.8, 0.42], [-2.20, 0.49, 0.10, 0.22, 0.8, 0.42],
+].map(([x, z, a, b, k, turn = 0]) => { const p = stallWorld(x, z); return [p.x, p.z, a, b, STALL.rotY + turn, k]; });
+
 function bicycle(at, m) {
-  at(-2.42, 0.02, 0.0, () => {
+  at(-2.42, -0.006, 0.0, () => {
     const R = 0.335, tyre = 0.019, PAINTED = [0.62, 0.70, 0.62];
     const wheel = (z) => at(0, R + tyre, z, () => {
       m.ink([0.028, 0.026, 0.025], PAINT).ring(R, tyre, 0, 0, 0, 0, 0, 0, TAU, 8, 36);
@@ -505,11 +521,20 @@ function snowLantern(m, x, z, s, solid) {
   solid(x, z, y - 0.4, y + 1.3 * s, 0.5 * s);
 }
 
+/** One quarry, several shades: from slate to a warmer grey, never a colour. */
+const stoneInk = (r, dark, pale) => { const l = dark + (pale - dark) * r(), w = 0.10 * (r() - 0.4); return [l * (1 + w), l, l * (0.98 - w)]; };
+/** Where a stone of half-sizes a, b, c rests: low enough that no side of it shows daylight. */
+function seat(x, z, a, b, c, up = 0.3) {
+  let low = Infinity, sum = 0;
+  for (let i = 0; i < 8; i++) { const h = terrainHeight(x + Math.cos(i * TAU / 8) * a * 0.75, z + Math.sin(i * TAU / 8) * c * 0.75); low = Math.min(low, h); sum += h / 8; }
+  return Math.min(sum + b * up, low + b * 0.72);
+}
+
 function shoreStones(m, solid) {
-  const r = rng(4012), stone = (x, z, a, b, c, seed, sink = 0.35, detail = 2) => {
-    const y = terrainHeight(x, z);
-    m.ink([0.21 + 0.10 * r(), 0.215 + 0.09 * r(), 0.205 + 0.08 * r()], STONE).add(boulder(seed, a, b, c, detail), x, y + b * (0.62 - sink), z, r() * TAU);
-    if (b > 0.45) solid(x, z, y - 0.5, y + b, Math.max(a, c) * 0.72);
+  const r = rng(4012), stone = (x, z, a, b, c, seed, up = 0.3, detail = 3) => {
+    const y = seat(x, z, a, b, c, up);
+    m.ink(stoneInk(r, 0.20, 0.27), STONE).add(crag(seed, a, b, c, detail), x, y, z, r() * TAU);
+    if (b > 0.45) solid(x, z, y - b - 0.5, y + b, Math.max(a, c) * 0.72);
   };
   // Groups of three and five on the water's edge, never an even row.
   let a = 0, seed = 100;
@@ -524,43 +549,93 @@ function shoreStones(m, solid) {
     const big = r() < 0.24 ? 0.62 + 0.5 * r() : 0.20 + 0.32 * r();
     for (let i = 0, n = 1 + Math.floor(r() * 4); i < n; i++) {
       const k = i ? 0.35 + 0.4 * r() : 1, off = i ? big * (1.0 + r()) : 0, b = r() * TAU;
-      stone(x + Math.cos(b) * off + (r() - 0.5) * 0.6, z + Math.sin(b) * off + (r() - 0.5) * 0.6, big * k * (0.9 + 0.5 * r()), big * k * (0.5 + 0.4 * r()), big * k * (0.8 + 0.4 * r()), seed++, 0.3, big * k > 0.6 ? 3 : 2);
+      stone(x + Math.cos(b) * off + (r() - 0.5) * 0.6, z + Math.sin(b) * off + (r() - 0.5) * 0.6, big * k * (0.9 + 0.5 * r()), big * k * (0.5 + 0.4 * r()), big * k * (0.8 + 0.4 * r()), seed++, 0.32, big * k > 0.6 ? 5 : 3);
     }
   }
-  for (const [x, z, a2, b2, c2] of [[ISLET.x - 3.0, ISLET.z + 0.6, 0.9, 0.8, 0.7], [ISLET.x + 2.7, ISLET.z - 1.1, 1.1, 1.25, 0.9], [ISLET.x + 1.6, ISLET.z + 2.0, 0.7, 0.5, 0.6], [ISLET.x - 1.9, ISLET.z - 1.9, 0.6, 0.5, 0.55]]) stone(x, z, a2, b2, c2, seed++, 0.2, 3);
+  for (const [x, z, a2, b2, c2] of [[ISLET.x - 3.0, ISLET.z + 0.6, 0.9, 0.8, 0.7], [ISLET.x + 2.7, ISLET.z - 1.1, 1.1, 1.25, 0.9], [ISLET.x + 1.6, ISLET.z + 2.0, 0.7, 0.5, 0.6], [ISLET.x - 1.9, ISLET.z - 1.9, 0.6, 0.5, 0.55]]) stone(x, z, a2, b2, c2, seed++, 0.45, 5);
   // Stones that lead nowhere, for herons: they cross the shallows to the islet.
-  for (const [i, [x, z]] of [[163.6, 78.2], [161.4, 77.4], [159.3, 77.9], [157.0, 77.2], [154.9, 77.6], [152.6, 76.8], [150.4, 77.3], [148.6, 76.7]].entries()) m.ink([0.34, 0.33, 0.31], STONE, { jitter: 0.1 }).add(boulder(300 + i, 0.62 + 0.12 * Math.sin(i * 3), 0.9, 0.52 + 0.1 * Math.cos(i * 5), 3), x, -0.30, z, i * 1.3);
+  for (const [i, [x, z]] of FORD.entries()) m.ink([0.34, 0.33, 0.31], STONE, { jitter: 0.1 }).add(cobble(300 + i, 0.62 + 0.10 * Math.sin(i * 3), 0.52, 0.52 + 0.08 * Math.cos(i * 5)), x, FORD_TOP - 0.52, z, i * 1.3);
 }
+const FORD_TOP = 0.24;
 export const steppingFloor = (x, z) => {
   if (Math.abs(z - 77.5) > 1.6 || x < 147.8 || x > 164.4) return null;
-  for (const [sx, sz] of [[163.6, 78.2], [161.4, 77.4], [159.3, 77.9], [157.0, 77.2], [154.9, 77.6], [152.6, 76.8], [150.4, 77.3], [148.6, 76.7]]) if (Math.hypot(x - sx, z - sz) < 0.72) return 0.26;
+  for (const [sx, sz] of FORD) if (Math.hypot(x - sx, z - sz) < 0.62) return FORD_TOP;
   return null;
 };
+/** A stone chosen for its flat back. */
+function cobble(seed, a, b, c) {
+  const g = crag(seed, a, b * 1.25, c, 4), p = g.attributes.position, n = g.attributes.normal;
+  for (let i = 0; i < p.count; i++) if (p.getY(i) > b * 0.86) { p.setY(i, b * 0.86 + (p.getY(i) - b * 0.86) * 0.22 + b * 0.06); n.setXYZ(i, n.getX(i) * 0.3, 1, n.getZ(i) * 0.3); }
+  return g;
+}
+
+/** A dressed slab, slightly bowed, its edges knocked about by the years. */
+function slabGeometry(w, h, l, seed) {
+  const r = rng(seed), bumps = Array.from({ length: 6 }, () => [r() * 9, 2 + 5 * r(), 0.25 + 0.75 * r()]);
+  const rough = (a, b) => bumps.reduce((s, [o, f, k]) => s + k * Math.sin(a * f + o) * Math.cos(b * f * 0.8 + o * 2), 0) / 6;
+  // One skin wrapped round the section, closed by its own last rings.
+  const around = 28, along = 30;
+  return sheetGeometry(around, along, (u, v) => {
+    const t = Math.min(1, Math.max(0, (v * along - 2) / (along - 4))), cap = v * along < 1.5 || v * along > along - 1.5 ? 0 : v * along < 2.5 || v * along > along - 2.5 ? 0.94 : 1;
+    const a = -u * TAU, k = (Math.abs(Math.cos(a)) ** 7 + Math.abs(Math.sin(a)) ** 7) ** (-1 / 7), z = (t - 0.5) * l;
+    const edge = 1 + 0.05 * rough(z * 1.3, a), x = Math.cos(a) * k * w / 2 * cap * edge, y = Math.sin(a) * k * h / 2 * cap;
+    return [x + 0.02 * rough(z, 3), y + (Math.sin(a) > 0 ? 0.012 * rough(x * 4, z * 2) : 0) + 0.03 * (1 - 4 * (t - 0.5) ** 2), z + (cap === 0 ? 0 : 0.03 * rough(a, 1) * (Math.abs(t - 0.5) > 0.49 ? 1 : 0)), u * 2, v * l];
+  });
+}
 
 function falls(m, solid) {
-  const r = rng(88), { z: Z, lip: [lx, ly], pool: [px, py], slab: [sx, sy] } = FALLS;
-  const rock = (x, y, z, a, b, c, seed, ry = r() * TAU) => m.ink([0.15 + 0.08 * r(), 0.16 + 0.08 * r(), 0.15 + 0.07 * r()], STONE).add(boulder(seed, a, b, c, a > 0.6 ? 3 : 2), x, y, z, ry, (r() - 0.5) * 0.5, (r() - 0.5) * 0.5);
-  // Courses of weathered stone, stacked the way a gardener would: big and
-  // half-buried below, broken and leaning above, the cleft left to the water.
+  const r = rng(88), { z: Z, slab: [sx, sy] } = FALLS, ink = () => m.ink(stoneInk(r, 0.17, 0.25), STONE);
   let seed = 201;
+  // Given a height, a stone is set into the rock face; without one it finds the ground.
+  const rock = (x, o, a, b, c, y = null, tilt = 0.24) => {
+    const z = streamAxis(x) + o, detail = Math.max(a, b, c) > 0.85 ? 6 : Math.max(a, b, c) > 0.45 ? 5 : 3;
+    ink().add(crag(seed++, a, b, c, detail), x, y ?? seat(x, z, a, b, c, 0.34), z, r() * TAU, (r() - 0.5) * tilt, (r() - 0.5) * tilt);
+  };
+  // The wall, as a gardener would build it: two tall stones guard the fall, lower
+  // ones lean against them, and small ones close what the big ones leave open.
   for (const s of [-1, 1]) {
-    for (let k = 0; k < 7; k++) {
-      const up = k / 6, y = py - 0.1 + up * (ly - py + 0.5), back = lx + 2.6 - 2.5 * Math.sqrt(up);
-      for (let i = 0; i < 3; i++) {
-        const out = 1.35 + i * (1.05 - 0.25 * up) + 0.35 * r(), big = (1.0 - 0.22 * up) * (0.72 + 0.5 * r()) * (1 - 0.10 * i);
-        rock(back - i * 0.42 * (0.4 + up) + (r() - 0.5) * 0.5, y - i * 0.42 + (r() - 0.5) * 0.35, Z + s * out, big * (0.95 + 0.3 * r()), big * (0.72 + 0.3 * r()), big * (0.85 + 0.3 * r()), seed++);
-      }
-    }
-    for (const [x, y, o, a, b, c] of [[lx + 4.7, py - 0.02, 2.1, 0.80, 0.50, 0.62], [lx + 5.6, py - 0.15, 1.75, 0.45, 0.34, 0.42], [sx + 2.2, 1.0, 1.95, 0.80, 0.55, 0.62], [sx + 3.3, 0.45, 2.15, 0.62, 0.46, 0.5], [sx + 4.2, 0.05, 2.5, 0.95, 0.55, 0.7], [lx - 1.2, ly + 0.05, 1.55, 0.9, 0.62, 0.7]]) rock(x, y, Z + s * o, a, b, c, seed++);
-    for (const [x, rad] of [[lx + 1, 1.5], [lx + 2.9, 1.3], [lx + 4.9, 0.7]]) solid(x, Z + s * 2.5, 0, ly + 1, rad);
+    const w = s > 0 ? 1 : 0.92;
+    rock(81.78, s * 1.92, 0.92, 2.05 * w, 0.86, 3.35 - 0.25 * s, 0.12);
+    rock(81.12, s * 1.86, 0.92, 1.05, 0.80, 6.35 + 0.12 * s, 0.16);
+    rock(82.35, s * 3.0, 0.95, 1.30, 0.95, null, 0.16);
+    rock(81.5, s * 3.35, 0.95, 1.05, 0.9);
+    rock(83.2, s * 2.55, 0.85, 1.0 + 0.15 * s, 0.78);
+    rock(80.3, s * 2.1, 0.80, 0.62, 0.66); rock(79.1, s * 1.55, 0.72, 0.60, 0.62); rock(80.8, s * 3.2, 0.62, 0.55, 0.6);
+    rock(84.35, s * 2.55, 0.72, 0.66, 0.60); rock(85.3, s * 2.62, 0.58, 0.46, 0.52); rock(83.9, s * 3.5, 0.55, 0.5, 0.5); rock(82.9, s * 1.75, 0.40, 0.42, 0.38);
+    // Below the slab the water leaves between two shoulders of stone.
+    rock(88.75, s * 2.55, 0.66, 0.55, 0.55); rock(89.55, s * 2.05, 0.82, 0.92, 0.66, null, 0.14); rock(90.55, s * 2.45, 0.74, 0.70, 0.62); rock(91.6, s * 2.75, 0.62, 0.52, 0.55); rock(92.7, s * 2.55 + 0.3, 0.52, 0.42, 0.46); rock(89.9, s * 3.55, 0.95, 0.80, 0.78, null, 0.14); rock(91.0, s * 3.9, 0.72, 0.55, 0.62); rock(88.9, s * 3.95, 0.60, 0.48, 0.55);
+    // The slab lies on these.
+    rock(sx - 0.1, s * 2.12, 0.86, 0.60, 0.56, sy - 0.74, 0.05);
+    for (const [x, o, rad] of [[81.6, 2.3, 1.2], [83.2, 2.7, 0.8], [84.4, 2.6, 0.55], [89.55, 2.15, 0.62], [90.6, 2.5, 0.55]]) solid(x, streamAxis(x) + s * o, 0, x < 82 ? 8 : 3.4, rad);
   }
-  rock(lx + 0.30, ly - 1.25, Z - 0.5, 0.9, 1.25, 1.2, 231, 0.3); rock(lx + 0.45, ly - 2.7, Z + 0.55, 1.0, 1.35, 1.15, 232, 1.1); rock(lx + 0.75, ly - 4.0, Z - 0.35, 1.0, 1.2, 1.3, 234, 2.2);
-  rock(lx + 1.55, py + 0.22, Z - 0.75, 0.52, 0.62, 0.55, 233); rock(lx + 1.55, py + 0.02, Z + 0.9, 0.44, 0.5, 0.5, 235);
-  rock(px + 1.6, py - 0.3, Z + 0.9, 0.34, 0.30, 0.30, 237); rock(px + 1.0, py - 0.35, Z - 1.1, 0.42, 0.34, 0.36, 239);
-  // A single slab carries the path over the stream.
-  for (const [i, dz] of [[0, -0.98], [1, 0.0], [2, 0.98]]) m.ink(GRANITE, STONE, { jitter: 0.12 }).add(boulder(241 + i, 0.92, 0.19, 0.66, 3), sx + 0.05 * Math.sin(i * 4), sy - 0.10, Z + dz * 1.12, 0.1 * i);
+  rock(78.3, 0.1, 0.8, 0.75, 1.0);
+  // In the face behind the water, and under each lip: it always has stone to run over.
+  rock(81.36, -0.45, 0.42, 0.72, 0.66, 4.05, 0.1); rock(81.16, 0.55, 0.38, 0.62, 0.62, 5.45, 0.1); rock(81.62, 0.45, 0.42, 0.62, 0.66, 2.55, 0.1);
+  for (const [o, y] of [[-1.05, 1.18], [-0.1, 1.12], [0.92, 1.20]]) rock(89.32, o, 0.44, 0.50, 0.62, y, 0.08);
+  for (const [x, o, k] of [[83.0, -0.75, 0.40], [83.6, 0.9, 0.36], [85.2, -1.15, 0.30], [86.2, 1.2, 0.27], [90.75, 0.75, 0.36], [90.9, -1.0, 0.42], [91.7, 0.1, 0.30]]) rock(x, o, k, k * 1.05, k * 0.92);
+  // Pebbles on the bed.
+  for (let i = 0; i < 90; i++) { const x = 82.6 + 6.4 * r(), o = (r() - 0.5) * 3.4, k = 0.05 + 0.10 * r() * r(), z = streamAxis(x) + o; ink().add(crag(700 + i, k * 1.3, k * 0.7, k, 1), x, terrainHeight(x, z) + k * 0.2, z, r() * TAU); }
+  // Two long stones side by side, each a little further along than the other.
+  m.ink(GRANITE, STONE, { jitter: 0.08 });
+  for (const s of [-1, 1]) m.add(slabGeometry(0.60, 0.25, 4.7, 240 + s), sx + s * 0.315, sy - 0.155, Z + s * 0.22);
 }
-export const slabFloor = (x, z) => (Math.abs(x - FALLS.slab[0]) < 0.95 && Math.abs(z - FALLS.z) < 1.95 ? FALLS.slab[1] : null);
+export const slabFloor = (x, z) => (Math.abs(x - FALLS.slab[0]) < 0.66 && Math.abs(z - FALLS.z) < 2.6 ? FALLS.slab[1] : null);
+
+/** Rocks along the open side of the bar, where the skerries come ashore. */
+function seaStones(m, solid) {
+  const r = rng(517), stone = (x, z, a, b, c, seed, up = 0.3) => {
+    const y = seat(x, z, a, b, c, up);
+    m.ink(stoneInk(r, 0.16, 0.24), STONE).add(crag(seed, a, b, c, a > 1 ? 7 : a > 0.5 ? 5 : 3), x, y, z, r() * TAU, (r() - 0.5) * 0.2, (r() - 0.5) * 0.2);
+    if (b > 0.45) solid(x, z, y - b - 0.5, y + b, Math.max(a, c) * 0.74);
+  };
+  let seed = 900;
+  for (const [x, z, s, n] of [[113.6, 24.6, 1.25, 6], [144.6, 17.6, 2.7, 7], [142.2, 20.4, 1.7, 6], [147.2, 20.0, 1.3, 4], [139.4, 21.6, 1.1, 4], [124.6, 29.6, 0.75, 5], [160.4, 27.0, 1.2, 5], [133.4, 26.6, 0.6, 3], [108.4, 27.4, 0.9, 4]]) {
+    for (let i = 0; i < n; i++) {
+      const k = i ? 0.24 + 0.42 * r() : 1, off = i ? s * (0.95 + 0.9 * r()) : 0, a = i * 2.4 + r();
+      stone(x + Math.cos(a) * off, z + Math.sin(a) * off * 0.8, s * k * (0.95 + 0.4 * r()), s * k * (0.70 + 0.35 * r()), s * k * (0.8 + 0.3 * r()), seed++, i ? 0.25 : 0.42);
+    }
+  }
+}
 
 // ---- East: the pole of the carp streamers and a bench facing the water -------
 function eastShore(m, solid) {
@@ -570,7 +645,7 @@ function eastShore(m, solid) {
     m.ink([0.36, 0.30, 0.15], GLAZE);
     for (let i = 1; i < 11; i++) m.ring(0.086 - i * 0.0038, 0.010, 0.09 * (i / 11) ** 2, i * high / 11, 0, 0, Math.PI / 2, 0, TAU, 5, 16);
     m.ink(GRANITE, STONE);
-    for (let i = 0; i < 5; i++) m.add(boulder(400 + i, 0.34, 0.26, 0.3, 2), Math.cos(i * TAU / 5) * 0.32, 0.05, Math.sin(i * TAU / 5) * 0.32);
+    for (let i = 0; i < 5; i++) m.add(crag(400 + i, 0.34, 0.26, 0.3, 3), Math.cos(i * TAU / 5) * 0.32, 0.05, Math.sin(i * TAU / 5) * 0.32);
     m.ink(BRASS, METAL).orb(0.13, 0.09, high + 0.12, 0, 1, 1, 1, 12);
   });
   solid(x, z, y - 0.5, y + 6, 0.3);
@@ -611,7 +686,8 @@ export function buildGardenCraft(solid) {
   zone('Water garden · harp deck', 4, (m) => { stage(m, solid); planks(m, solid); });
   zone('Water garden · afternoon room', 6, (m) => veranda(m, solid));
   zone('Water garden · flower stall', 7, (m) => stall(m, solid));
-  zone('Water garden · stones', 8, (m) => { shoreStones(m, solid); falls(m, solid); });
+  zone('Water garden · stones', 8, (m) => { shoreStones(m, solid); seaStones(m, solid); });
+  zone('Water garden · falls', 88, (m) => falls(m, solid));
   zone('Water garden · lanterns', 9, (m) => {
     snowLantern(m, ISLET.x - 0.5, ISLET.z + 0.1, 1.15, solid);
     snowLantern(m, 95.6, 101.5, 0.95, solid);
