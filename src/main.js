@@ -1019,7 +1019,7 @@ setInterval(() => ui.refreshScore(), 1000);
 window.__tide = {
   garden, harpist, ui, audio, clock,
   get album() { return album; },
-  playAlbum, U, mood, camera, lights, renderer, scene, player, post, governor, clouds, shadows, mirror,
+  playAlbum, SHOTS, U, mood, camera, lights, renderer, scene, player, post, governor, clouds, shadows, mirror,
   seek: (s) => (clock.seek(s), (snap = true)),
   view: (o) => (Object.assign(forced, o), (snap = true)), // { shot, mood }
   explore: (on, place) => setExplore(on, place ? LANDMARKS.find((x) => x.id === place) : null),

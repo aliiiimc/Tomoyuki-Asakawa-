@@ -46,10 +46,10 @@ export const WATER = {
     label: 'Golden',
     skyTop: '#3f80bf', skyMid: '#97c2dc', skyHorizon: '#ffe3b4', glow: '#ffd494', moonColor: '#ffe2ae',
     waterDeep: '#1d4c4a', waterLight: '#ffe6b4', fogColor: '#dcc8a2', land: '#120f0a',
-    moonElev: 24, moonAzim: 76, moonSize: 1.6, moonVisible: 1.0, sun: 1, sunPower: 2.3,
+    moonElev: 24, moonAzim: 76, moonSize: 1.6, moonVisible: 1.0, sun: 1, sunPower: 2.0,
     cloudCover: 0.3, cloudDark: 0.0, cloudSpeed: 0.25, glitter: 1.0, glitterWidth: 0.65,
     waveHeight: 0.35, chop: 0.2, ripples: 0.35, wind: 0.16, warmth: 0.13, saturation: 1.05, exposure: 0.92,
-    petals: 0.0, leaves: 0.75, blossom: 0.08, swallows: 0.0, fogDensity: 0.0016, vignette: 0.24, paint: 0.42, bloom: 0.9,
+    petals: 0.0, leaves: 0.75, blossom: 0.08, swallows: 0.0, fogDensity: 0.0014, vignette: 0.24, paint: 0.42, bloom: 0.7,
   },
   highSky: {
     label: 'High sky',
@@ -74,9 +74,9 @@ export const WATER = {
     label: 'Playful',
     skyTop: '#3f7cc4', skyMid: '#a4cbea', skyHorizon: '#fbe9e2', glow: '#ffeace', moonColor: '#fff3e0',
     waterDeep: '#1a4c5c', waterLight: '#fff4e2', fogColor: '#c9d6e2', land: '#0c1216',
-    moonElev: 27, moonAzim: 68, moonVisible: 1.0, sun: 1, sunPower: 2.2,
-    cloudCover: 0.4, cloudDark: 0.0, cloudSpeed: 0.4, glitter: 1.0, waveHeight: 0.4, chop: 0.28, ripples: 0.4, wind: 0.2, warmth: 0.05, saturation: 1.1, exposure: 0.92,
-    snow: 0.16, snowSpeed: 0.8, petals: 0.0, leaves: 0.12, blossom: 0.35, swallows: 0.0, fogDensity: 0.0008, vignette: 0.18, paint: 0.38,
+    moonElev: 27, moonAzim: 68, moonVisible: 1.0, sun: 1, sunPower: 1.95,
+    cloudCover: 0.4, cloudDark: 0.0, cloudSpeed: 0.4, glitter: 1.0, waveHeight: 0.4, chop: 0.28, ripples: 0.4, wind: 0.2, warmth: 0.05, saturation: 1.1, exposure: 0.84,
+    snow: 0.16, snowSpeed: 0.8, petals: 0.0, leaves: 0.12, blossom: 0.35, swallows: 0.0, fogDensity: 0.0008, vignette: 0.18, paint: 0.38, bloom: 0.7,
   },
   flurry: {
     label: 'Flower snow',
@@ -91,8 +91,8 @@ export const WATER = {
     skyTop: '#6f8fc6', skyMid: '#d3b9cf', skyHorizon: '#ffd6c4', glow: '#ffc9ae', moonColor: '#ffdcc0',
     waterDeep: '#2c4a62', waterLight: '#ffe0cc', fogColor: '#dcc2c6', land: '#141014',
     moonElev: 13, moonAzim: 74, moonSize: 1.8, moonVisible: 1.0, sun: 1, sunPower: 1.8,
-    cloudCover: 0.46, cloudDark: 0.0, cloudSpeed: 0.3, glitter: 1.2, glitterWidth: 0.7, waveHeight: 0.35, chop: 0.2, ripples: 0.6, wind: 0.14, warmth: 0.1, saturation: 1.06, exposure: 0.96,
-    snow: 0.10, snowSpeed: 0.7, petals: 0.1, leaves: 0.1, blossom: 0.5, swallows: 0.0, floating: 0.35, fogDensity: 0.0018, vignette: 0.26, paint: 0.46, bloom: 1.05,
+    cloudCover: 0.46, cloudDark: 0.0, cloudSpeed: 0.3, glitter: 1.2, glitterWidth: 0.7, waveHeight: 0.35, chop: 0.2, ripples: 0.6, wind: 0.14, warmth: 0.1, saturation: 1.06, exposure: 0.88,
+    snow: 0.10, snowSpeed: 0.7, petals: 0.1, leaves: 0.1, blossom: 0.5, swallows: 0.0, floating: 0.35, fogDensity: 0.0018, vignette: 0.26, paint: 0.46, bloom: 0.8,
   },
 
   // ---- Midnight, on the water itself
@@ -108,7 +108,7 @@ export const WATER = {
   livingLight: {
     label: 'Living light',
     skyTop: '#040b26', skyMid: '#0c2450', skyHorizon: '#2f5a86', glow: '#bfe6f2', moonColor: '#dce8ff',
-    waterDeep: '#021222', waterLight: '#cfeaf6', fogColor: '#12304a', land: '#02060a',
+    waterDeep: '#042a44', waterLight: '#cfeaf6', fogColor: '#12304a', land: '#02060a',
     moonElev: 24, moonAzim: -14, moonSize: 2.2, moonVisible: 0.55, sun: 0, sunPower: 0.8,
     cloudCover: 0.22, cloudDark: 0.15, cloudSpeed: 0.18, stars: 1.0, glitter: 0.6, glitterWidth: 0.5,
     waveHeight: 0.25, chop: 0.12, waveSpeed: 0.6, ripples: 1.1, wind: 0.07, warmth: -0.1, saturation: 1.14, exposure: 1.28,
@@ -155,7 +155,7 @@ export const WATER = {
     waterDeep: '#3c7480', waterLight: '#ffffff', fogColor: '#e8eeee', land: '#141c1c',
     moonElev: 40, moonAzim: -20, moonSize: 2.4, moonVisible: 1.0, sun: 1, sunPower: 1.7,
     cloudCover: 0.4, cloudDark: 0.0, cloudSpeed: 0.3, glitter: 1.0, glitterWidth: 0.8, waveHeight: 0.35, chop: 0.2, ripples: 0.5, wind: 0.2, warmth: 0.03, saturation: 0.94, contrast: 0.98, exposure: 1.08,
-    petals: 0.5, leaves: 0.05, blossom: 0.5, swallows: 0.6, fogDensity: 0.0028, vignette: 0.14, paint: 0.5, bloom: 1.2,
+    petals: 0.5, leaves: 0.05, blossom: 0.5, swallows: 0.6, fogDensity: 0.0021, vignette: 0.14, paint: 0.5, bloom: 1.2,
   },
 };
 

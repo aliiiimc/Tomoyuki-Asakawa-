@@ -818,7 +818,7 @@ body.mixing #walk-controls { visibility: hidden; }
 /* The welcome text now lies over a bright landscape. */
 #intro .intro-inner { text-shadow: 0 1px 14px rgba(4, 8, 16, 0.75), 0 0 3px rgba(4, 8, 16, 0.5); }
 #intro .kicker, #intro .jp, #intro .desc { color: rgba(238, 236, 228, 0.9); }
-#intro button:not(#btn-album) { background: rgba(8, 14, 24, 0.42); backdrop-filter: blur(6px); }
+#intro .choices button:not(#btn-album) { background: rgba(8, 14, 24, 0.42); backdrop-filter: blur(6px); }
 
 /* ---------------- Two albums: entrance, shelf, and the way from one to the other */
 #intro h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -853,6 +853,10 @@ body.mixing #walk-controls { visibility: hidden; }
 .al-place { font-size: .98rem; font-style: italic; letter-spacing: .06em; color: rgba(233, 230, 220, .82); margin-top: .25rem; }
 #intro .desc { color: rgba(233, 230, 220, .9); min-height: 3.1em; text-shadow: 0 0 20px rgba(4, 10, 20, .7); }
 #intro .kicker { color: rgba(233, 230, 220, .8); text-shadow: 0 0 18px rgba(4, 10, 20, .7); }
+
+/* The garden is a bright place: let it be seen through the title. */
+#intro { transition: opacity 1.4s var(--ease), background-color 1s; }
+body[data-album='dream'] #intro { background: radial-gradient(ellipse 60% 52% at 50% 44%, rgba(8, 22, 26, .52), rgba(8, 22, 26, .30) 62%, rgba(8, 22, 26, .10) 100%); }
 
 #veil { position: fixed; inset: 0; background: #0a1216; opacity: 0; pointer-events: none; transition: opacity .42s var(--ease); z-index: 0; }
 #veil.on { opacity: 1; }
@@ -937,8 +941,10 @@ body.no-ui #invite { display: none !important; }
   .sleeve { width: 88px; height: 88px; }
 }
 @media (max-width: 610px) {
-  #albums { gap: 1.5rem; margin-bottom: 1.2rem; }
-  .al-title { font-size: clamp(1.7rem, 8.6vw, 2.6rem); letter-spacing: .03em; }
+  #intro .kicker { font-size: .74rem; letter-spacing: .14em; }
+  #albums { gap: 1.2rem; margin-bottom: 1.2rem; }
+  .al-place { white-space: nowrap; }
+  .al-title { font-size: clamp(1.6rem, 8vw, 2.6rem); letter-spacing: .02em; }
   .al-jp { font-size: .82rem; letter-spacing: .24em; margin-top: .5rem; }
   .al-place { font-size: .88rem; }
   body.explore:not(.panel-open) #invite.on { top: calc(max(16px, env(safe-area-inset-top)) + 58px); width: max-content; max-width: 88vw; }

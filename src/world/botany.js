@@ -130,9 +130,18 @@ export function canopy(items, kind, lowPower) {
         vec3 albedo;
         float blossom = step(.5, vCell) * step(vCell, 1.5) + step(6.5, vCell);
         float thin = 1.;
-        if (vSpray.x < 0.) {
+        // (Hearts are at -1. Multisampling may step a hair outside a card, below 0.)
+        if (vSpray.x < -.5) {
           // Whatever shows between two sprays is more of the same, in the shade.
           albedo = (vCell > 6.5 ? vec3(.40,.34,.33) : vCell > 5.5 ? vec3(.030,.075,.032) : vCell > 4.5 ? vec3(.52,.33,.045) : vCell > 3.5 ? vec3(.34,.050,.026) : mix(vec3(.085,.150,.062), vec3(.66,.36,.44), blossom)) * vTint;
+          if (vCell > .5) {
+            // The same leaves, laid flat on the heart, so that no gap shows a ball.
+            vec3 g = abs(n);
+            vec2 q = g.y > max(g.x, g.z) ? vWorld.xz : g.x > g.z ? vWorld.zy : vWorld.xy;
+            vec2 cell = vec2(mod(vCell + .01, 4.), floor(vCell*.25 + .01));
+            vec4 tex = textureLod(uAtlas, (cell + .25 + abs(fract(q*.62) - .5))*vec2(.25,.5), max(0., log2(distance(cameraPosition, vWorld)*.42)));
+            albedo = mix(albedo, tex.rgb*vTint*.66, smoothstep(.2,.7,tex.a));
+          }
           n = normalize(n + vec3(0.,1.1,0.));
           thin = .35;
         } else {
@@ -140,7 +149,8 @@ export function canopy(items, kind, lowPower) {
           // Sprays seen edge-on are the giveaway of a billboard: thin them out.
           vec3 plane = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
           a = tex.a * smoothstep(.04, .34, abs(dot(plane, V)));
-          a = clamp((a - .48) / max(fwidth(a), .06) + .5, 0., 1.);
+          // (An unbounded derivative would draw a dotted ghost along their edge.)
+          a = clamp((a - .48) / clamp(fwidth(a), .06, .6) + .5, 0., 1.);
           if (a < .3) discard;
           albedo = tex.rgb * vTint;
         }
@@ -155,7 +165,7 @@ export function canopy(items, kind, lowPower) {
       }`,
   });
   material.userData.shadowFragment = `${cutout}
-    void main(){ if (vSpray.x >= 0. && sprayAt().a < .5) discard; gl_FragColor = vec4(1.); }`;
+    void main(){ if (vSpray.x > -.5 && sprayAt().a < .5) discard; gl_FragColor = vec4(1.); }`;
   const mesh = new THREE.InstancedMesh(g, material, items.length);
   const crown = [], bud = [];
   const m = new THREE.Matrix4(), color = new THREE.Color(), size = new THREE.Vector3();

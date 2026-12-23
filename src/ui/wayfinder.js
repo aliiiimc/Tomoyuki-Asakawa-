@@ -118,11 +118,11 @@ export function createWayfinder(player, house, foliage) {
     }
     // On the island the garden is one name; its own chart gives the others.
     const names = close ? points.filter((p) => p.region === 'garden')
-      : [...points.filter((p) => p.region === 'coast' || p === target), { id: 'lagoon', name: 'Water garden', x: STAGE.x, z: STAGE.z }];
+      : [...points.filter((p) => p.region === 'coast' || p === target), { id: 'lagoon', name: 'Garden', x: STAGE.x, z: STAGE.z }];
     for (const point of names) {
       const [x, z] = project(point.x, point.z);
       const ink = point === target ? '#ffe39c' : '#fff5dc';
-      const alignLeft = ['beach', 'path', 'bridge'].includes(point.id);
+      const alignLeft = ['beach', 'path', 'bridge', 'lagoon'].includes(point.id);
       const offset = alignLeft ? -9 : 9;
       ctx.beginPath();
       ctx.arc(x, z, point === target ? 5 : 3, 0, 2 * Math.PI);

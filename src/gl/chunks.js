@@ -234,6 +234,8 @@ float sunShadow(vec3 wpos, vec3 n){
   if (wpos.y < -3.0) return 1.0;
   float slope = 1.0 - clamp(dot(n, uMoonDir), 0.0, 1.0);
   float turn = grainAngle(gl_FragCoord.xy);
+  // Seen from a step away a wide penumbra breaks into weave: tighten it close by.
+  float tight = mix(0.42, 1.0, smoothstep(2.5, 16.0, distance(cameraPosition, wpos)));
   vec3 a = (uShadowMatNear * vec4(wpos + n * (0.035 + 0.075 * slope), 1.0)).xyz;
   vec2 e = abs(a.xy - 0.5);
   float inner = 1.0 - smoothstep(0.40, 0.49, max(e.x, e.y));
@@ -244,7 +246,7 @@ float sunShadow(vec3 wpos, vec3 n){
     vec2 k = abs(b.xy - 0.5);
     if (max(k.x, k.y) < 0.497 && b.z < 1.0) s = softTap(uShadowFar, b - vec3(0.0, 0.0, 0.0006), 0.0011, turn);
   }
-  if (inner > 0.0) s = mix(s, softTap(uShadowNear, a - vec3(0.0, 0.0, 0.00025), 0.0014, turn), inner);
+  if (inner > 0.0) s = mix(s, softTap(uShadowNear, a - vec3(0.0, 0.0, 0.00025), 0.0014 * tight, turn), inner);
   float drifting = smoothstep(0.42, 0.66, vnoise(wpos.xz * 0.0125 - uCloudTime * vec2(0.21, 0.062)));
   return s * (1.0 - 0.52 * drifting * smoothstep(0.1, 0.5, uCloudCover));
 }

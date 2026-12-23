@@ -51,7 +51,7 @@ void main(){
   vec3 R = reflect(-V, N); R.y = abs(R.y);
   float shade = sunShadow(vWorld, normalize(vNormal + vec3(0.0, 0.4, 0.0)));
   vec3 light = uSkyTop * 0.42 + uSkyMid * 0.34 + uSkyHorizon * 0.34 + (uMoonColor * 0.55 + uGlow * 0.35) * uSunPower * (0.35 + 0.65 * uMoonVisible) * (0.25 + 0.75 * shade);
-  vec3 body = vec3(0.055, 0.17, 0.145) * light, white = vec3(0.92, 0.97, 1.0) * light;
+  vec3 body = vec3(0.055, 0.17, 0.145) * light, white = vec3(0.56, 0.62, 0.66) * light;
   float foam = clamp(threads * mix(0.10, 1.0, steep) + smoothstep(0.62, 0.8, n) * 0.35, 0.0, 1.0);
   vec3 col = mix(mix(body, skyGradient(R), fres), white, foam);
   col += uWaterLight * pow(max(dot(R, uMoonDir), 0.0), 90.0) * 1.4 * shade;
@@ -335,6 +335,8 @@ function wings(lowPower) {
 }
 
 // ---- The cat --------------------------------------------------------------------------
+// The way the sleeping face is turned.
+const FACE = V(0.118, 0.078, 0.150), AHEAD = V(-0.43, -0.36, 0.83).normalize(), RIGHT = V(0.83, 0, 0.43).normalize(), RISE = AHEAD.clone().cross(RIGHT);
 function cat() {
   const body = (x, y, z) => {
     // Curled around itself, nose against the tail.
@@ -344,7 +346,7 @@ function cat() {
     d = smin(d, limb(x, y, z, [0.120, 0.080, 0.070], [0.128, 0.074, 0.115], 0.056, 0.050), 0.05);
     let head = ball(x, y, z, 0.118, 0.078, 0.150, 0.064, 0.055, 0.058);
     head = smin(head, ball(x, y, z, 0.094, 0.058, 0.196, 0.032, 0.024, 0.026), 0.032);
-    for (const [ex, ez] of [[0.082, 0.138], [0.158, 0.158]]) head = smin(head, limb(x, y, z, [ex + (ex - 0.118) * -0.1, 0.112, ez], [ex + (ex - 0.118) * 0.35, 0.156, ez - 0.010], 0.021, 0.004), 0.018);
+    for (const [ex, ez] of [[0.082, 0.138], [0.158, 0.158]]) head = smin(head, limb(x, y, z, [ex + (ex - 0.118) * -0.1, 0.112, ez], [ex + (ex - 0.118) * 0.42, 0.170, ez - 0.008], 0.024, 0.005), 0.014);
     d = smin(d, head, 0.022);
     d = smin(d, limb(x, y, z, [0.050, 0.030, 0.120], [0.028, 0.024, 0.190], 0.026, 0.024), 0.03);
     d = smin(d, limb(x, y, z, [-0.050, 0.030, 0.095], [0.000, 0.024, 0.150], 0.032, 0.025), 0.03);
@@ -354,14 +356,28 @@ function cat() {
   };
   const noise = (x, y, z) => Math.sin(x * 21 + 1.2) * Math.sin(z * 19 - 0.4) + 0.5 * Math.sin(x * 37 + z * 29 + y * 25);
   const paint = (x, y, z) => {
-    const eye = Math.min(...[[0.086, 0.086, 0.187], [0.136, 0.084, 0.200]].map(([a, b, c]) => Math.hypot((x - a) * 0.75, (y - b + 5 * (x - a) ** 2) * 2.6, (z - c) * 0.8)));
-    if (eye < 0.0125) return [0.05, 0.032, 0.026];
-    if (Math.hypot(x - 0.087, y - 0.068, z - 0.219) < 0.0085) return [0.62, 0.26, 0.24];
+    // The face: a white blaze and muzzle between two ginger cheeks.
+    if (z > 0.126 && x > 0.045) {
+      const across = (x - FACE.x) * RIGHT.x + (z - FACE.z) * RIGHT.z, up = (x - FACE.x) * RISE.x + (y - FACE.y) * RISE.y + (z - FACE.z) * RISE.z;
+      if (up < -0.004 || Math.abs(across) < 0.007 + 0.10 * Math.max(0, 0.02 - up)) return [0.90, 0.86, 0.78];
+      return y > 0.150 ? [0.30, 0.13, 0.06] : [0.78, 0.36, 0.105];
+    }
     const n = noise(x, y, z), belly = y < 0.045;
     if (belly && z > 0.05) return [0.86, 0.80, 0.70];
     return n > 0.55 ? [0.055, 0.042, 0.036] : n > -0.12 ? [0.78, 0.36, 0.105] : [0.88, 0.83, 0.74];
   };
+  // Eyes closed on a good thought: drawn on the fur, not painted on the grain.
+  const onFace = (a, b, lift = 0.0008) => {
+    const p = FACE.clone().addScaledVector(RIGHT, a).addScaledVector(RISE, b).addScaledVector(AHEAD, 0.12);
+    for (let i = 0; i < 60; i++) { const d = body(p.x, p.y, p.z); if (d < 0.0004) break; p.addScaledVector(AHEAD, -Math.max(0.0006, d * 0.7)); }
+    return p.addScaledVector(AHEAD, lift).toArray();
+  };
   const m = modeller(9);
+  m.ink([0.045, 0.03, 0.026], PAINT);
+  for (const s of [-1, 1]) m.tube(Array.from({ length: 7 }, (_, i) => { const u = i / 3 - 1; return onFace(s * 0.027 + u * 0.0135, 0.0155 - 0.0058 * (1 - u * u) + 0.002 * s * u); }), 0.0019, 0.0011, 5, 14);
+  for (const s of [-1, 1]) m.tube([onFace(0, -0.0175), onFace(s * 0.005, -0.0225), onFace(s * 0.0115, -0.0205)], 0.0011, 0.0006, 4, 8);
+  m.ink([0.70, 0.30, 0.30], PAINT);
+  { const [nx, ny, nz] = onFace(0, -0.0125, 0.0002); m.add(new THREE.SphereGeometry(0.0062, 12, 9).scale(1, 0.72, 0.8), nx, ny, nz, 0.4); }
   m.ink([1, 1, 1], FUR).add(sculptGeometry(body, [-0.25, -0.012, -0.18, 0.24, 0.20, 0.26], 0.0098, paint));
   m.ink([0.95, 0.93, 0.88], PAINT);
   for (const s of [-1, 1]) for (let i = 0; i < 3; i++) m.tube([[0.094 + s * 0.022, 0.058, 0.208], [0.094 + s * 0.055, 0.060 + (i - 1) * 0.009, 0.214 - 0.004 * i], [0.094 + s * 0.088, 0.055 + (i - 1) * 0.017, 0.206]], 0.0007, 0.0004, 3, 5);
@@ -374,7 +390,7 @@ function cat() {
       pos += nrm * flank * (0.0042 * breath + 0.0009 * uPurr * sin(uTime * 88.0));
       pos.y += flank * 0.0032 * breath;
       // An ear answers the breeze now and then; the end of the tail has its own opinion.
-      float ear = smoothstep(0.118, 0.155, pos.y) * smoothstep(0.10, 0.13, pos.z) * step(0.12, pos.x);
+      float ear = smoothstep(0.122, 0.165, pos.y) * smoothstep(0.10, 0.13, pos.z) * step(0.12, pos.x);
       pos.z -= ear * 0.013 * smoothstep(0.93, 1.0, sin(uTime * 0.71 + 2.0)) * sin(uTime * 34.0);
       float tip = smoothstep(-0.02, 0.09, pos.x) * smoothstep(0.196, 0.214, pos.z) * (1.0 - smoothstep(0.05, 0.065, pos.y));
       pos.z += tip * (0.006 + 0.020 * uPurr) * (0.5 + 0.5 * sin(uTime * 1.7));
@@ -552,7 +568,7 @@ function streamers() {
         float blow = clamp(0.20 + 1.6 * uWind + 0.75 * w.x, 0.0, 1.0);
         // Full of wind they swim; when it drops they hang and pour.
         float fall = mix(1.32, 0.10, smoothstep(0.12, 0.80, blow)), t = uTime * (2.2 + 2.6 * blow) + aRow.w * 1.9;
-        float heading = 2.55 + 0.30 * sin(uTime * 0.23) + 0.16 * sin(uTime * 0.71 + aRow.w);
+        float heading = 0.43 + 0.30 * sin(uTime * 0.23) + 0.16 * sin(uTime * 0.71 + aRow.w);
         vec3 fwd = vec3(cos(heading) * cos(fall), -sin(fall), sin(heading) * cos(fall)), side = normalize(cross(vec3(0.0, 1.0, 0.0), fwd)), up = cross(fwd, side);
         float k = 6.0, amp = (0.035 + 0.115 * u) * L * (0.35 + 0.75 * blow) * smoothstep(0.0, 0.25, u);
         vec2 wave = amp * vec2(sin(k * u - t), 0.62 * sin(k * 0.8 * u - t * 0.83 + 1.3));
@@ -613,7 +629,7 @@ function pinwheels() {
     bend: 'if (aSpin > 0.5) { float a = -uSpin * (0.8 + 0.4 * fract(instanceMatrix[3].x * 7.0)) - instanceMatrix[3].z; mat2 R = mat2(cos(a), sin(a), -sin(a), cos(a)); pos.xy = R * pos.xy; nrm.xy = R * nrm.xy; }',
   }), spots.length);
   const M = new THREE.Matrix4(), c = new THREE.Color(), dyes = [[0.82, 0.14, 0.16], [0.16, 0.40, 0.72], [0.95, 0.68, 0.14], [0.90, 0.46, 0.60], [0.22, 0.58, 0.42]];
-  spots.forEach(([x, z], i) => { mesh.setMatrixAt(i, M.makeRotationY(-Math.PI / 2 + 0.5 * Math.sin(i * 3)).setPosition(x, terrainHeight(x, z) + 0.72 + 0.12 * Math.sin(i * 5), z)); mesh.setColorAt(i, c.setRGB(...dyes[i % 5])); });
+  spots.forEach(([x, z], i) => { mesh.setMatrixAt(i, M.makeRotationY(-Math.PI / 2 + 0.5 * Math.sin(i * 3)).scale(V(1.45, 1.45, 1.45)).setPosition(x, terrainHeight(x, z) + 0.98 + 0.16 * Math.sin(i * 5), z)); mesh.setColorAt(i, c.setRGB(...dyes[i % 5])); });
   mesh.computeBoundingSphere();
   mesh.name = 'Water garden · windmills';
   return { mesh, uSpin };
@@ -627,7 +643,10 @@ function jellies(count) {
   const g0 = new THREE.BufferGeometry();
   g0.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g0.setAttribute('aTag', new THREE.Float32BufferAttribute(tag, 2)); g0.setIndex(idx);
   const r = rng(919), at = [];
-  for (let i = 0; i < count; i++) { const a = i / count * TAU + r() * 0.5, d = 7.5 + 11 * r(); at.push(LAGOON.x + Math.cos(a) * d * 1.15, LAGOON.z + Math.sin(a) * d * 0.85, 0.16 + 0.16 * r(), r()); }
+  for (let i = 0; i < count; i++) { const a = i / count * TAU + r() * 0.5, d = 7.5 + 11 * r(), s = 0.18 + 0.22 * r() * r() + 0.06 * r();
+    // Every other one keeps to the deep water south of the deck.
+    if (i % 2) at.push(LAGOON.x + Math.cos(a) * d * 1.15, LAGOON.z + Math.sin(a) * d * 0.85, s, r());
+    else at.push(134.2 + 3.9 * Math.cos(a * 3.1), 94.0 + 3.0 * Math.sin(a * 2.3), s * 1.55, r()); }
   const mesh = new THREE.Mesh(instanced(g0, [['aAt', 4, at]], count), new THREE.ShaderMaterial({
     uniforms: base(), transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
     vertexShader: /* glsl */ `
@@ -645,14 +664,43 @@ function jellies(count) {
       ${COMMON_UNIFORMS}varying vec3 vWorld, vNormal, vTag;
       void main(){
         float rim = pow(1.0 - abs(dot(normalize(vNormal), normalize(cameraPosition - vWorld))), 1.6);
-        float glow = vTag.x < 0.5 ? 0.16 + 0.9 * rim + 0.5 * smoothstep(0.55, 0.95, cos(vTag.z * 4.0)) * smoothstep(0.62, 0.30, abs(vTag.y - 0.35) * 2.0) : 0.45 * (1.0 - vTag.y);
-        gl_FragColor = vec4(mix(vec3(0.10, 0.62, 0.95), vec3(0.75, 0.55, 1.0), 0.5 + 0.5 * sin(vWorld.x * 0.7)) * glow * uPlankton * 0.9, 1.0);
+        float glow = vTag.x < 0.5 ? 0.20 + 1.1 * rim + 0.9 * smoothstep(0.35, 0.95, cos(vTag.z * 4.0)) * smoothstep(0.62, 0.30, abs(vTag.y - 0.35) * 2.0) : 0.30 * (1.0 - vTag.y);
+        gl_FragColor = vec4(mix(vec3(0.10, 0.62, 0.95), vec3(0.75, 0.55, 1.0), 0.5 + 0.5 * sin(vWorld.x * 0.7)) * glow * uPlankton * (1.0 - 0.45 * uUnderwater), 1.0);
       }`,
   }));
   mesh.name = 'Water garden · moon jellies';
   mesh.frustumCulled = false;
   mesh.renderOrder = -2;
   return mesh;
+}
+// Under the surface at night: every grain of the water keeps a little light.
+function plankton(count) {
+  const r = rng(4242), at = [], g = new THREE.BufferGeometry();
+  for (let i = 0; at.length < count * 4 && i < count * 6; i++) {
+    const a = r() * TAU, d = Math.sqrt(r()), x = LAGOON.x + Math.cos(a) * d * 26, z = LAGOON.z + Math.sin(a) * d * 20, floor = terrainHeight(x, z);
+    if (floor < -0.9) at.push(x, floor + 0.15 + r() * (-floor - 0.25), z, r());
+  }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(at.filter((_, i) => i % 4 < 3), 3));
+  g.setAttribute('aMind', new THREE.Float32BufferAttribute(at.filter((_, i) => i % 4 === 3), 1));
+  const points = new THREE.Points(g, new THREE.ShaderMaterial({
+    uniforms: base(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */ `
+      ${COMMON_UNIFORMS}attribute float aMind; varying vec4 vC;
+      void main(){
+        float m = aMind * 60.0;
+        vec3 p = position + vec3(0.35 * sin(uTime * 0.13 + m), 0.14 * sin(uTime * 0.21 + m * 1.7), 0.35 * cos(uTime * 0.11 + m * 2.3));
+        vec4 e = viewMatrix * vec4(p, 1.0);
+        float beat = pow(0.5 + 0.5 * sin(uTime * (0.5 + 0.8 * aMind) + m), 3.0);
+        vC = vec4(mix(vec3(0.16, 0.75, 1.0), vec3(0.45, 1.0, 0.72), aMind), (0.12 + 0.88 * beat) * uPlankton * uUnderwater * exp(0.11 * e.z) * smoothstep(0.25, 0.9, -e.z));
+        gl_PointSize = clamp(150.0 * (0.35 + aMind) / max(-e.z, 0.4), 2.0, 46.0);
+        gl_Position = projectionMatrix * e;
+      }`,
+    fragmentShader: 'varying vec4 vC; void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vC.rgb * vC.a * (exp(-r * r * 30.0) * 2.4 + 0.30 * exp(-r * 4.5)) * smoothstep(1.0, 0.6, r), 1.0); }',
+  }));
+  points.name = 'Water garden · plankton';
+  points.frustumCulled = false;
+  points.renderOrder = 5;
+  return points;
 }
 function motes(count) {
   const from = new THREE.InstancedBufferAttribute(new Float32Array(count * 4).fill(-1000), 4).setUsage(THREE.DynamicDrawUsage), how = new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4).setUsage(THREE.DynamicDrawUsage);
@@ -689,9 +737,9 @@ function motes(count) {
 export function gardenLife({ lowPower = false } = {}) {
   const group = new THREE.Group(), solid = new THREE.Group();
   group.name = 'Water garden · living things';
-  const koi = koiSchool(lowPower ? 11 : 18), fly = wings(lowPower), puss = cat(), floats = floatingLanterns(lowPower ? 18 : 30), leaves = fallingLeaves(lowPower ? 320 : 760), mills = pinwheels(), notes = motes(lowPower ? 70 : 140), jelly = jellies(lowPower ? 7 : 12);
+  const koi = koiSchool(lowPower ? 11 : 18), fly = wings(lowPower), puss = cat(), floats = floatingLanterns(lowPower ? 18 : 30), leaves = fallingLeaves(lowPower ? 320 : 760), mills = pinwheels(), notes = motes(lowPower ? 70 : 140), jelly = jellies(lowPower ? 9 : 16), sparks = plankton(lowPower ? 260 : 620);
   solid.add(puss.mesh, cranes(), streamers(), mills.mesh, floats.mesh);
-  group.add(koi.mesh, fly.mesh, leaves.mesh, runningWater(), vapours(), jelly, notes.mesh);
+  group.add(koi.mesh, fly.mesh, leaves.mesh, runningWater(), vapours(), jelly, sparks, notes.mesh);
   let purr = 0;
   return {
     group, solid, koi, cat: puss, floats, notes,
@@ -709,6 +757,9 @@ export function gardenLife({ lowPower = false } = {}) {
       leaves.uShed.value.set(mood.leaves ?? 0.35, Math.max(mood.blossom ?? 0.35, 0.02));
       mills.uSpin.value += dt * (0.8 + 9 * mood.wind + 5 * mood.wind * Math.sin(t * 0.4) + 2 * mood.wind * Math.sin(t * 1.3));
       jelly.visible = mood.plankton > 0.02;
+      // Seen from above the water covers them; seen from below it is behind them.
+      jelly.renderOrder = U.uUnderwater.value > 0.5 ? 4 : -2;
+      sparks.visible = jelly.visible && U.uUnderwater.value > 0.02;
     },
   };
 }

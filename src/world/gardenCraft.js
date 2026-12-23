@@ -384,6 +384,8 @@ function gift(m, x, y, z, w, h, d, paper, ribbon, ry = 0) {
 
 function stall(m, solid) {
   const y = terrainHeight(STALL.x, STALL.z);
+  // The bank slopes: whatever stands beside the barrow finds its own footing.
+  const footing = (a, b) => { const p = stallWorld(a, b); return terrainHeight(p.x, p.z) - y; };
   m.at(STALL.x, y, STALL.z, () => {
     // A barrow with two tall wheels and a pair of legs.
     m.ink([0.20, 0.36, 0.34], LACQUER);
@@ -401,7 +403,7 @@ function stall(m, solid) {
     const roof = (u, v) => [(u - 0.5) * 3.0, 2.92 - 0.60 * v + 0.07 * Math.sin(v * Math.PI) * -1, -0.62 + v * 1.75];
     const stripes = 14;
     for (let i = 0; i < stripes; i++) {
-      const c = i % 2 ? [0.86, 0.82, 0.74] : [0.55, 0.11, 0.12];
+      const c = i % 2 ? [0.60, 0.565, 0.50] : [0.47, 0.075, 0.085];
       m.ink(c, CLOTH, { sway: (x, yy, z) => 0.05 * Math.max(0, (z + 0.4) / 1.5), phase: 0.2 });
       m.sheet(2, 6, (u, v) => roof((i + u) / stripes, v));
       m.ink(c, CLOTH, { sway: (x, yy) => 0.05 + 0.35 * Math.max(0, 2.32 - yy), phase: 0.2 });
@@ -413,6 +415,7 @@ function stall(m, solid) {
     m.ink(IRON, METAL).tube([[-1.42, 2.28, 1.02], [-0.7, 2.13, 1.02], [0, 2.09, 1.02], [0.7, 2.13, 1.02], [1.42, 2.28, 1.02]], 0.005, 0.005, 4, 24);
     for (let i = 0; i < 7; i++) { const x = -1.2 + i * 0.4; m.ink([1.4, 0.95, 0.45], GLOW).orb(0.036, x, 2.045 + 0.10 * (x / 1.4) ** 2 + 0.03, 1.02, 1, 1.25, 1, 7); }
     // Zinc pails full of flowers.
+    const hue = (c) => c.map((x) => 0.80 * x); // petals in full sun must keep their drawing
     const kinds = [
       ['tulip', [0.90, 0.22, 0.25]], ['rose', [0.92, 0.66, 0.60]], ['daisy', [0.93, 0.92, 0.88]], ['lavender', [0.40, 0.28, 0.72]], ['sun', [0.98, 0.62, 0.06]],
       ['ball', [0.34, 0.46, 0.88]], ['tulip', [0.98, 0.76, 0.22]], ['rose', [0.72, 0.07, 0.10]], ['mist', [0.92, 0.93, 0.92]], ['daisy', [0.93, 0.44, 0.52]], ['tulip', [0.90, 0.60, 0.80]], ['rose', [0.96, 0.86, 0.70]],
@@ -424,7 +427,7 @@ function stall(m, solid) {
       for (let i = 0; i < n; i++) {
         const a = i * 2.39996 + k, r = 0.135 * Math.sqrt((i + 0.4) / n), h = 0.38 - 1.6 * r * r + m.rand(-0.03, 0.04), px = Math.cos(a) * r, pz = Math.sin(a) * r;
         m.ink([0.075, 0.17, 0.05], PETAL).tube([[px * 0.3, 0.10, pz * 0.3], [px * 0.8, h * 0.7, pz * 0.8], [px, h, pz]], 0.004, 0.003, 4, 3);
-        bloom(m, type, px, h, pz, size, color, a, r * 3.4);
+        bloom(m, type, px, h, pz, size, hue(color), a, r * 3.4);
       }
       m.ink([0.085, 0.20, 0.06], PETAL, { jitter: 0.25 });
       for (let i = 0; i < 9; i++) m.at(0, 0.16, 0, () => m.sheet(1, 4, (u, v) => [(u - 0.5) * 0.05 * Math.sin(v * 3.0 + 0.1), v * 0.17, 0.05 + 0.10 * v + 0.05 * v * v]), { ry: i * 2.4 + k });
@@ -432,12 +435,12 @@ function stall(m, solid) {
     for (let i = 0; i < 7; i++) pail(-1.02 + i * 0.34, 0.76, 0.30, kinds[i], i);
     for (let i = 0; i < 6; i++) pail(-0.86 + i * 0.345, 1.0, -0.04, kinds[7 + i], i * 2);
     for (let i = 0; i < 5; i++) pail(-0.98 + i * 0.36, 1.28, -0.33, kinds[(11 + i) % 16], i * 3);
-    for (const [i, [x, z]] of [[-1.55, 0.72], [-1.25, 1.05], [1.55, 0.82], [1.72, 0.40], [0.72, 0.98]].entries()) pail(x, 0, z, kinds[(i * 3 + 4) % 16], i, 1.35);
+    for (const [i, [x, z]] of [[-1.55, 0.72], [-1.25, 1.05], [1.55, 0.82], [1.72, 0.40], [0.72, 0.98]].entries()) pail(x, footing(x, z) - 0.01, z, kinds[(i * 3 + 4) % 16], i, 1.35);
     gift(m, 0.98, 1.28, -0.33, 0.24, 0.13, 0.17, [0.16, 0.30, 0.42], [0.90, 0.76, 0.40], 0.2);
-    gift(m, 1.00, 1.41, -0.33, 0.16, 0.10, 0.13, [0.86, 0.80, 0.72], [0.60, 0.08, 0.12], -0.25);
+    gift(m, 1.00, 1.41, -0.33, 0.16, 0.10, 0.13, [0.58, 0.50, 0.42], [0.50, 0.05, 0.08], -0.25);
     gift(m, 1.08, 1.0, -0.03, 0.15, 0.12, 0.15, [0.72, 0.30, 0.36], [0.92, 0.90, 0.84], 0.4);
     // A slate with one word on it: flower.
-    m.at(1.95, 0, 1.15, () => {
+    m.at(1.95, footing(1.95, 1.15), 1.15, () => {
       m.ink([0.62, 0.50, 0.36], TIMBER);
       for (const s of [-1, 1]) { m.box(0.045, 0.98, 0.03, -0.27, 0.48, s * 0.13, 0, s * 0.27).box(0.045, 0.98, 0.03, 0.27, 0.48, s * 0.13, 0, s * 0.27).box(0.56, 0.045, 0.03, 0, 0.93, s * 0.025); }
       m.ink([0.030, 0.042, 0.040], PAINT).box(0.50, 0.66, 0.018, 0, 0.56, 0.118, 0, 0.0, 0);

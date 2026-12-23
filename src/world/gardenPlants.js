@@ -57,6 +57,7 @@ ${NOISE}
 ${WIND}
 attribute vec4 aHang; // where it is held, and how long it is
 attribute vec4 aSeed; // yaw, width, phase, column of the sheet
+attribute vec2 aOut; // how far it leaps before it falls
 varying vec3 vWorld, vNormal;
 varying vec2 vUv;
 varying float vDown, vTone;
@@ -70,8 +71,10 @@ void main(){
   push += vec2(0.018) * w.y * s;
   float bend = pow(s, 1.55);
   vec3 p = aHang.xyz;
-  p.xz += push * L * bend;
-  p.y -= L * s * (1.0 - 0.42 * dot(push, push) * s);
+  // It leaves the bough outward, like water from a spout, then hangs.
+  float arch = 1.0 - pow(1.0 - s, 3.0);
+  p.xz += push * L * bend + aOut * arch;
+  p.y -= L * mix(s * s, s, min(1.0, 0.35 + s)) * (1.0 - 0.42 * dot(push, push) * s) - 0.35 * length(aOut) * s * (1.0 - s) * (1.0 - s);
   float c = cos(aSeed.x), n = sin(aSeed.x), wide = aSeed.y * (1.0 - 0.42 * s);
   // Two ribbons at right angles, turning slowly on their stem.
   float twist = 0.5 * slow * s;
@@ -100,12 +103,12 @@ varying vec2 vUv;
 varying float vDown, vTone;
 void main(){
   vec4 tex = texture2D(uStrand, vUv, -0.4);
-  float a = clamp((tex.a - 0.42 - 0.26 * smoothstep(0.72, 1.0, vDown)) / max(fwidth(tex.a), 0.07) + 0.5, 0.0, 1.0);
+  float a = clamp((tex.a - 0.42 - 0.26 * smoothstep(0.72, 1.0, vDown)) / clamp(fwidth(tex.a), 0.07, 0.6) + 0.5, 0.0, 1.0);
   if (a < 0.3) discard;
   vec3 V = normalize(cameraPosition - vWorld), n = normalize(vNormal);
   if (dot(n, V) < 0.0) n = normalize(vec3(-n.x, n.y, -n.z));
   vec3 albedo = tex.rgb * (0.70 + 0.34 * vTone) * (0.72 + 0.34 * vDown);
-  vec3 col = painterlyLight(albedo, n, V, 0.85, 0.95, 0.66 + 0.34 * vDown);
+  vec3 col = painterlyLight(albedo * vec3(1.10, 1.0, 1.0), n, V, 0.85, 1.15, 0.80 + 0.20 * vDown);
   col += albedo * lampLight(vWorld, n);
   gl_FragColor = vec4(applyFog(col, vWorld), a);
 }
@@ -117,12 +120,13 @@ function strands(list, texture) {
     pos.push(-0.5, i / n, plane, 0.5, i / n, plane);
     if (i < n) idx.push(k, k + 1, k + 2, k + 2, k + 1, k + 3);
   }
-  const g = new THREE.InstancedBufferGeometry(), hang = [], seed = [];
+  const g = new THREE.InstancedBufferGeometry(), hang = [], seed = [], leap = [];
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setIndex(idx);
-  for (const s of list) { hang.push(s.x, s.y, s.z, s.length); seed.push(s.yaw, s.width, s.phase, s.column); }
+  for (const s of list) { hang.push(s.x, s.y, s.z, s.length); seed.push(s.yaw, s.width, s.phase, s.column); leap.push(...s.out); }
   g.setAttribute('aHang', new THREE.InstancedBufferAttribute(new Float32Array(hang), 4));
   g.setAttribute('aSeed', new THREE.InstancedBufferAttribute(new Float32Array(seed), 4));
+  g.setAttribute('aOut', new THREE.InstancedBufferAttribute(new Float32Array(leap), 2));
   g.instanceCount = list.length;
   const c = list.reduce((a, s) => a.add(V(s.x, s.y - s.length / 2, s.z)), V(0, 0, 0)).divideScalar(list.length);
   g.boundingSphere = new THREE.Sphere(c, Math.max(...list.map((s) => c.distanceTo(V(s.x, s.y, s.z)) + s.length)) + 1);
@@ -154,8 +158,12 @@ function weeping(m, out, pads, solid, { x, z, h, lean, limbs, reach, count, widt
     p.x += (r() - 0.5) * L * 0.34; p.z += (r() - 0.5) * L * 0.34; p.y += (r() - 0.3) * 0.22;
     const ground = Math.max(0.05, terrainHeight(p.x, p.z)), room = p.y - ground - clear;
     if (room < 0.7) continue;
-    out.push({ x: p.x, y: p.y, z: p.z, length: room * (0.25 + 0.72 * r()), yaw: r() * TAU, width: width * (0.8 + 0.5 * r()), phase: r(), column });
-    if (pads && i % 5 === 0) { const g = 0.9 + 0.2 * r(); pads.push({ pos: [p.x, p.y + 0.12, p.z], scale: h * 0.115 * (0.8 + 0.5 * r()), seed: r(), variant: Math.floor(r() * 3), crown, tint: [g, g, g] }); }
+    // Outer boughs trail nearly to the grass; the heart of the crown is short
+    // and dense, so that the whole tree falls like a fountain.
+    const edge = Math.min(1, Math.hypot(p.x - fork.x, p.z - fork.z) / (h * reach)), a = Math.atan2(p.z - fork.z, p.x - fork.x) + (r() - 0.5) * 1.3, leap = h * (0.03 + 0.09 * r()) * (0.4 + 0.6 * edge);
+    const fall = i % 3 === 0 ? 0.14 + 0.24 * r() : (0.24 + 0.74 * r() ** 0.8) * (0.45 + 0.55 * edge);
+    out.push({ x: p.x, y: p.y, z: p.z, out: [Math.cos(a) * leap, Math.sin(a) * leap], length: Math.max(0.6, room * fall), yaw: r() * TAU, width: width * (0.8 + 0.5 * r()), phase: r(), column });
+    if (pads && i % 4 === 0) { const g = 0.9 + 0.2 * r(); pads.push({ pos: [p.x, p.y + 0.12, p.z], scale: h * 0.088 * (0.7 + 0.6 * r()), seed: r(), variant: Math.floor(r() * 3), crown, tint: [g, g, g] }); }
   }
 }
 
@@ -282,11 +290,20 @@ void main(){
   float nod = lift > 0.05 ? 0.10 * w.x + 0.06 * sin(uTime * (1.0 + 0.4 * aSeed.z) + aSeed.z * 40.0) * (0.4 + w.x) : 0.0;
   // A cup on its stem tilts as one leaf; a leaf on the water only breathes.
   float tilt = nod + (lift > 0.05 ? 0.16 * sin(aSeed.z * 50.0) : 0.0), ct = cos(tilt), st = sin(tilt);
-  if (aPetal.z > 2.5) { p.y *= lift; p.xz *= 0.018 / max(s, 0.01); p.x += nod * 0.6 * p.y / s; p.y /= s; }
+  if (aPetal.z > 2.5) {
+    // The stem comes up from the mud; it slackens under a leaf that floats.
+    float v = p.y, slack = sin(v * 3.1416) * (lift > 0.05 ? 0.10 : 0.34);
+    p.xz *= (lift > 0.05 ? 0.018 : 0.010) / max(s, 0.01);
+    p.y = (v * (lift + 1.95) - 1.95) / s;
+    p.x += (nod * 0.6 * max(p.y * s, 0.0) + slack * sin(aSeed.z * 31.0 + uTime * 0.21)) / s;
+    p.z += slack * cos(aSeed.z * 47.0) / s;
+  }
   else { p.xy = mat2(ct, st, -st, ct) * p.xy; nn.xy = mat2(ct, st, -st, ct) * nn.xy; p.y += lift / s; p.x += nod * 0.6 * lift / s; }
   p.xz = mat2(c, n, -n, c) * p.xz; nn.xz = mat2(c, n, -n, c) * nn.xz;
   vec3 wp = aPlace.xyz + p * s;
   wp.y += 0.012 * sin(uTime * 0.9 + aPlace.x * 1.3 + aPlace.z * 0.9) * (lift > 0.05 ? 0.0 : 1.0);
+  // From below, a leaf lies under the bright ceiling, not hidden by it.
+  if (lift < 0.05) wp.y -= 0.07 * uUnderwater;
   vWorld = wp;
   vNormal = normalize(nn);
   vPart = vec3(length(position.xz), atan(position.z, position.x), aPetal.z);
@@ -348,7 +365,7 @@ function lotusGeometry(kind) {
     const cup = kind === 'cup', gap = cup ? 0 : 0.20;
     grid(26, 5, (u, v) => { const a = gap + u * (TAU - 2 * gap), wave = 1 + (cup ? 0.05 * Math.sin(a * 5 + 1) + 0.03 * Math.sin(a * 11) : 0.012 * Math.sin(a * 9)); return [Math.cos(a) * v * wave, cup ? 0.34 * v * v + 0.075 * v * v * Math.sin(a * 4 + 2) - 0.02 : 0.012 + 0.028 * v ** 5, Math.sin(a) * v * wave]; }, [0, 0, 0]);
   }
-  if (kind !== 'raft') grid(5, 3, (u, v) => [Math.cos(u * TAU), v, Math.sin(u * TAU)], [0, 0, 3]);
+  grid(5, 7, (u, v) => [Math.cos(u * TAU), v, Math.sin(u * TAU)], [0, 0, 3]);
   const g = new THREE.InstancedBufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('aPetal', new THREE.Float32BufferAttribute(part, 3));
@@ -394,8 +411,8 @@ export function gardenPlants(solid, { lowPower = false } = {}) {
   // East: cherry in full flower, and a willow with its feet in the lagoon.
   for (const t of [{ x: 175.0, z: 104.6, h: 6.4, seed: 17, lean: [-0.14, -0.06] }, { x: 166.6, z: 65.6, h: 5.6, seed: 19, lean: [-0.20, 0.10] }, { x: 180.4, z: 74.4, h: 7.2, seed: 23, lean: [-0.10, 0.02] }]) tree(wood, pads[SAKURA], solid, { tint: [1, 0.98, 1], limbs: 9, reach: 0.56, pad: 0.27, flat: 0.25, rise: 0.40, dense: lowPower ? 4 : 6, ...t });
   const hung = { cherry: [], willow: [] };
-  weeping(wood, hung.cherry, pads[SAKURA], solid, { ...CHERRY, h: 10.6, lean: [-0.20, 0.03], limbs: 13, reach: 0.60, count: lowPower ? 330 : 760, width: 0.30, column: 0, seed: 27, clear: 0.55 });
-  weeping(wood, hung.willow, null, solid, { ...WILLOW, h: 8.6, lean: [-0.16, -0.18], limbs: 12, reach: 0.56, count: lowPower ? 260 : 560, width: 0.38, column: 1, seed: 29, clear: 0.12 });
+  weeping(wood, hung.cherry, pads[SAKURA], solid, { ...CHERRY, h: 10.6, lean: [-0.20, 0.03], limbs: 13, reach: 0.60, count: lowPower ? 420 : 1050, width: 0.23, column: 0, seed: 27, clear: 0.55 });
+  weeping(wood, hung.willow, null, solid, { ...WILLOW, h: 8.6, lean: [-0.16, -0.18], limbs: 12, reach: 0.56, count: lowPower ? 280 : 640, width: 0.34, column: 1, seed: 29, clear: 0.12 });
 
   // A wind-bent pine on the turtle's back.
   tree(wood, pads[PINE], solid, { x: ISLET.x + 0.9, z: ISLET.z - 0.4, h: 4.4, seed: 37, lean: [0.42, 0.10], tint: [0.95, 1, 0.97], limbs: 6, reach: 0.50, pad: 0.36, flat: 0.8, start: 0.42, rise: 0.12, girth: 0.05, dense: 3 });
@@ -425,7 +442,7 @@ export function gardenPlants(solid, { lowPower = false } = {}) {
     else if (d > -1.2 && d < 0.5 && clump < -0.42 && irises.length < (lowPower ? 130 : 270)) irises.push([x, Math.max(y, -0.3), z, 0.9 + 0.3 * r(), r() * TAU]);
     else if (d > 1 && d < 9 && y > 0.25 && terrainNormal(x, z).y > 0.6 && pathInfo(x, z).dist > 1.4 && ferns.length < (lowPower ? 60 : 150) && x < 118) ferns.push([x, y - 0.02, z, 0.8 + 0.7 * r(), r() * TAU]);
   }
-  group.add(planted(iris(), irises), planted(cattail(), cattails), planted(fern(), ferns));
+  for (const [name, geometry, list] of [['irises', iris(), irises], ['reeds', cattail(), cattails], ['ferns', fern(), ferns]]) { const mesh = planted(geometry, list); mesh.name = `Water garden · ${name}`; group.add(mesh); }
 
   // Lotus fill the south-western cove; a few rafts drift out to the deck.
   const uOpen = { value: 1 }, lots = { cup: [], raft: [], flower: [] };

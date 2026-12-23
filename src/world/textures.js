@@ -426,7 +426,7 @@ export function createFoliageAtlas() {
       ctx.fill();
       ctx.restore();
     }
-    ctx.fillStyle = `rgb(${196 * tone},${70 * tone},${104 * tone})`;
+    ctx.fillStyle = `rgb(${222 * tone},${112 * tone},${142 * tone})`;
     ctx.beginPath();
     ctx.arc(0, 0, size * 0.15, 0, tau);
     ctx.fill();

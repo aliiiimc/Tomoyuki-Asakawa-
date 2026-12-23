@@ -37,6 +37,16 @@ export function createGarden({ lowPower = false } = {}) {
   group.add(hammock, boat, harp.group, life.solid, play.group);
   onLayers(group, SHADOW, MIRROR);
   group.add(life.group);
+  // What lies flat on the water or hides in the grass has no reflection worth
+  // drawing twice, and nothing this small is worth drawing at all from the hill.
+  const fine = [];
+  group.traverse((o) => {
+    if (/ferns|lotus|afternoon room|cat$|irises|reeds|windmills/.test(o.name) && o.isMesh) fine.push(o);
+    if (/ferns|lotus raft|lotus cup|cat$/.test(o.name)) o.layers.disable(MIRROR);
+    if (/ferns|windmills/.test(o.name)) o.layers.disable(SHADOW);
+    if (lowPower && /irises|reeds|stones|flower stall|afternoon room|lotus/.test(o.name)) o.layers.disable(MIRROR);
+    if (lowPower && /irises|reeds|lotus flower/.test(o.name)) o.layers.disable(SHADOW);
+  });
 
   // The eight lamps that light what stands around them.
   const w1 = verandaWorld(2.5, 0.3, 0.35), w2 = verandaWorld(-2.45, 0.3, 1.85);
@@ -67,6 +77,7 @@ export function createGarden({ lowPower = false } = {}) {
       const eye = camera.position, near = Math.hypot(eye.x - LAGOON.x, eye.z - LAGOON.z);
       group.visible = near < (lowPower ? 230 : 340);
       life.solid.visible = near < 170;
+      for (const o of fine) o.visible = near < (lowPower ? 84 : 128);
       life.update(dt, mood, t, near);
       duskUniform.value = 1 - 0.78 * mood.sun * Math.min(1, mood.sunPower);
       plants.uOpen.value = 0.12 + 0.88 * mood.sun;
