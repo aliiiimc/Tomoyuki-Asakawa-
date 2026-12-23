@@ -864,8 +864,16 @@ body.mixing #walk-controls { visibility: hidden; }
 .al-title { font-weight: 300; font-size: clamp(2.5rem, 7vw, 5rem); letter-spacing: .06em; line-height: 1.05; white-space: nowrap; }
 .al-jp { font-family: var(--jp); letter-spacing: .4em; padding-left: .4em; font-size: 1rem; margin-top: .7rem; min-height: 1.5em; }
 .al-place { font-size: .98rem; font-style: italic; letter-spacing: .06em; color: rgba(233, 230, 220, .82); margin-top: .25rem; }
-#intro .desc { color: rgba(233, 230, 220, .9); min-height: 3.1em; text-shadow: 0 0 20px rgba(4, 10, 20, .7); }
-#intro .kicker { color: rgba(233, 230, 220, .8); text-shadow: 0 0 18px rgba(4, 10, 20, .7); }
+#intro .desc, #intro .note, #intro .kicker {
+  color: rgba(244, 242, 235, .96);
+  /* Red lacquer, irises and lily pads pass behind these lines: a tight halo to
+     cut the letters out, a wide one to quiet what lies around them. */
+  text-shadow: 0 0 2px rgba(4, 10, 16, .6), 0 1px 7px rgba(4, 10, 16, .8), 0 0 26px rgba(4, 10, 16, .75);
+}
+#intro .desc { min-height: 3.1em; font-weight: 500; }
+#intro .note { font-weight: 500; font-size: 1.02rem; }
+#intro .choices button, #intro .choices a { text-shadow: none; }
+@media (hover: none) and (pointer: coarse) { #intro .note .keys { display: none; } }
 
 /* The garden is a bright place: let it be seen through the title. */
 #intro { transition: opacity 1.4s var(--ease), background-color 1s; }

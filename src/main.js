@@ -414,7 +414,7 @@ function toggleMode() {
 let shown = album; // the one whose light the entrance is bathed in
 const stopped = {}; // where each record was left
 let following = false; // the sound comes from another tab
-const watchLink = (a, t = 0) => `https://www.youtube.com/watch?v=${a.videoId}${t ? `&t=${t}s` : ''}`;
+function watchLink(a, t = 0) { return `https://www.youtube.com/watch?v=${a.videoId}${t ? `&t=${t}s` : ''}`; }
 
 function turnTo(id) {
   chooseAlbum(id);
