@@ -12,7 +12,7 @@ function texturesOnly(t) {
     createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
     getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
     arc: noop, quadraticCurveTo: noop, translate: noop, rotate: noop, scale: noop,
-    createLinearGradient: () => ({ addColorStop: noop }),
+    createLinearGradient: () => ({ addColorStop: noop }), createRadialGradient: () => ({ addColorStop: noop }),
     beginPath: noop, bezierCurveTo: noop, clip: noop, closePath: noop, ellipse: noop,
     fill: noop, fillRect: noop, lineTo: noop, moveTo: noop, putImageData: noop,
     rect: noop, restore: noop, roundRect: noop, save: noop, stroke: noop,

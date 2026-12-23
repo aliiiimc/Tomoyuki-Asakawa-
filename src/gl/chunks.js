@@ -32,7 +32,7 @@ uniform float uTime, uCloudTime;
 uniform vec3 uSkyTop, uSkyMid, uSkyHorizon, uGlow, uMoonColor, uWaterDeep, uWaterLight, uFogColor, uLand;
 uniform vec3 uMoonDir;
 uniform float uMoonSize, uMoonVisible, uSun, uSunPower, uCloudCover, uCloudDark, uCloudBreak, uStars;
-uniform float uFogDensity, uUnderwater, uDepth, uWind, uRain, uSnow;
+uniform float uFogDensity, uUnderwater, uDepth, uWind, uRain, uSnow, uPlankton;
 `;
 
 // One wind for the grass, the pines, the flowers and the petals. Fronts of

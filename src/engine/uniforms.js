@@ -34,6 +34,7 @@ export const U = {
   uWaveHeight: f(1),
   uChop: f(0.4),
   uTremble: f(0),
+  uPlankton: f(0),  // light in the water of the lagoon when it is touched
   uTrembleCenter: { value: new THREE.Vector2(-40, -120) },
   uRipples: { value: Array.from({ length: 12 }, () => new THREE.Vector4(0, 0, -100, 0)) },
 

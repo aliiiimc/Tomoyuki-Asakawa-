@@ -24,6 +24,7 @@ import { onLayers, MIRROR } from './render/layers.js';
 import { createMountains } from './world/mountains.js';
 import { createTerrain, terrainHeight, LANDMARKS } from './world/terrain.js';
 import { createFoliage } from './world/foliage.js';
+import { createGarden } from './world/garden.js';
 import { createHouse } from './world/house.js';
 import { createWayfinder } from './ui/wayfinder.js';
 import { createPlayerController } from './player/controller.js';
@@ -59,6 +60,7 @@ const mountains = onLayers(createMountains(renderer, { lowPower }), MIRROR);
 const ocean = createOcean({ lowPower, mirror });
 const terrain = createTerrain({ lowPower });
 const foliage = createFoliage({ lowPower });
+const garden = createGarden({ lowPower });
 const house = createHouse(PR);
 const weather = createWeather(PR);
 const lights = createLights(PR);
@@ -72,6 +74,7 @@ scene.add(
   mountains,
   terrain,
   foliage.group,
+  garden.group,
   house.group,
   weather.group,
   lights.group,
@@ -707,6 +710,7 @@ function frame(now) {
   U.uTrembleCenter.value.set(camera.position.x + fwd.x * 55, camera.position.z + fwd.z * 55);
 
   foliage.update(dt, mood, elapsed, camera.position, explore);
+  garden.update(dt, mood, elapsed, camera.position);
   house.update && house.update(elapsed, mood);
   weather.update(camera, mood);
   lights.update(camera, mood, dt);

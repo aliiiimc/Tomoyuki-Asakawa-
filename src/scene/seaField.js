@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { U } from '../engine/uniforms.js';
 import { terrainHeight, smoothstep } from '../world/terrain.js';
+import { STILL, stillness } from '../world/lagoon.js';
 
 // Swells travel toward +Z (the bay). A small Stokes harmonic narrows the
 // crests without folding the surface. The same spectrum drives the swimmer,
@@ -38,7 +39,7 @@ export function waveHeightAt(x, z) {
   const center = U.uTrembleCenter.value;
   const r = Math.hypot(x - center.x, z - center.y);
   const tremble = U.uTremble.value * 0.22 * Math.sin(r * 1.3 - U.uTime.value * 7) * Math.exp(-r * 0.012);
-  return (y * height + tremble) * (0.08 + 0.92 * deep) + swash * (1 - deep) * (0.04 + 0.04 * height);
+  return ((y * height + tremble) * (0.08 + 0.92 * deep) + swash * (1 - deep) * (0.04 + 0.04 * height)) * (1 - 0.9 * stillness(x, z));
 }
 
 export const bounds = [-460, -100, 800, 450];
@@ -110,6 +111,7 @@ float bedAt(vec2 p){
 // Compute elevation & analytic spatial derivatives together. The radial
 // mesh filters out bands before their wavelength falls below its spacing.
 export const DISPLACEMENT = /* glsl */ `
+${STILL}
 uniform float uWaveTime, uWaveHeight, uChop, uTremble;
 uniform vec2 uTrembleCenter;
 vec3 band(vec2 p, float radius, vec4 k, vec2 wave){
@@ -132,7 +134,7 @@ vec3 surface(vec2 p, float radius, float deep){
   vec2 k = vec2(0.09, 0.55);
   float phase = dot(p, k) - uWaveTime * 1.38;
   vec3 swash = vec3(sin(phase), k * cos(phase)) * (0.04 + 0.04 * uWaveHeight);
-  return wave * (0.08 + 0.92 * deep) + swash * (1.0 - deep);
+  return (wave * (0.08 + 0.92 * deep) + swash * (1.0 - deep)) * (1.0 - 0.9 * stillAt(p));
 }
 `;
 

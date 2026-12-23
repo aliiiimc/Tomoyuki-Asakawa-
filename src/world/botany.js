@@ -66,7 +66,7 @@ function spray(pine, lowPower) {
   return g;
 }
 
-export const PINE = 0, SAKURA = 1, LEAF = 2, AJISAI = 3;
+export const PINE = 0, SAKURA = 1, LEAF = 2, AJISAI = 3, MOMIJI = 4, ICHO = 5, TSUBAKI = 6, UME = 7;
 let atlas;
 
 const cutout = /* glsl */ `
@@ -75,8 +75,8 @@ varying vec2 vSpray;
 varying float vCell;
 vec4 sprayAt(){
   // Half a texel of margin at the coarsest useful mip keeps the cells apart.
-  vec2 cell = vec2(mod(vCell, 2.0), floor(vCell * 0.5 + 0.01));
-  return texture2D(uAtlas, (cell + clamp(vSpray, 0.012, 0.988)) * 0.5, -0.1);
+  vec2 cell = vec2(mod(vCell + 0.01, 4.0), floor(vCell * 0.25 + 0.01));
+  return texture2D(uAtlas, (floor(cell) + clamp(vSpray, 0.012, 0.988)) * vec2(0.25, 0.5), -0.1);
 }
 `;
 
@@ -128,11 +128,11 @@ export function canopy(items, kind, lowPower) {
         vec3 V = normalize(cameraPosition-vWorld);
         float a = 1.;
         vec3 albedo;
-        float blossom = step(.5, vCell) * step(vCell, 1.5);
+        float blossom = step(.5, vCell) * step(vCell, 1.5) + step(6.5, vCell);
         float thin = 1.;
         if (vSpray.x < 0.) {
           // Whatever shows between two sprays is more of the same, in the shade.
-          albedo = mix(vec3(.085,.150,.062), vec3(.66,.36,.44), blossom) * vTint;
+          albedo = (vCell > 6.5 ? vec3(.40,.34,.33) : vCell > 5.5 ? vec3(.030,.075,.032) : vCell > 4.5 ? vec3(.52,.33,.045) : vCell > 3.5 ? vec3(.34,.050,.026) : mix(vec3(.085,.150,.062), vec3(.66,.36,.44), blossom)) * vTint;
           n = normalize(n + vec3(0.,1.1,0.));
           thin = .35;
         } else {
@@ -161,7 +161,7 @@ export function canopy(items, kind, lowPower) {
   const m = new THREE.Matrix4(), color = new THREE.Color(), size = new THREE.Vector3();
   for (const [i, it] of items.entries()) {
     const width = it.variant === 1 ? .84 : 1;
-    const height = it.variant === 2 ? .79 : 1;
+    const height = (it.variant === 2 ? .79 : 1) * (1 - .5 * (it.flat ?? 0));
     m.makeRotationY(TAU * it.seed).scale(size.set(it.scale, it.scale * height, it.scale * width));
     m.setPosition(...it.pos);
     mesh.setMatrixAt(i, m);
@@ -173,7 +173,7 @@ export function canopy(items, kind, lowPower) {
   g.setAttribute('aBud', new THREE.InstancedBufferAttribute(new Float32Array(bud), 3));
   mesh.computeBoundingSphere();
   mesh.boundingSphere.radius += 0.8;
-  mesh.name = ['Kuromatsu · fans', 'Garden · cherry blossom', 'Michi · shrubs', 'Michi · hydrangeas'][kind];
+  mesh.name = ['Kuromatsu · fans', 'Garden · cherry blossom', 'Michi · shrubs', 'Michi · hydrangeas', 'Water garden · maples', 'Water garden · ginkgo', 'Water garden · camellias', 'Water garden · white plum'][kind];
   return mesh;
 }
 

@@ -28,7 +28,7 @@ void main(){
   float grow = bio.g * (1.0 - smoothstep(0.10, 0.55, bio.a));
   float edge = 1.0 - smoothstep(0.30, 0.49, away);
   float ground = bedAt(root);
-  if (aSeed.w > grow * 1.25 - 0.12 || edge < 0.02 || ground < 1.6) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  if (aSeed.w > grow * 1.25 - 0.12 || edge < 0.02 || ground < 0.14) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
 
   float clump = vnoise(root * 0.29 + 9.0) * 0.65 + vnoise(root * 0.071) * 0.35;
   float tall = uTall * (0.52 + 0.92 * clump) * (0.74 + 0.52 * fract(aSeed.w * 71.3)) * edge * smoothstep(0.0, 0.5, grow) * (1.0 - 0.34 * uSnow);

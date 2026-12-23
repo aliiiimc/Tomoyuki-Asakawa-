@@ -104,7 +104,9 @@ void main(){
   vec4 big = texture2D(uSeaDetail, vec2(0.7 * p.x + 0.71 * p.y, 0.7 * p.y - 0.71 * p.x) / 167.0 + t * vec2(0.002, -0.011));
   // Cat's paws: patches where the breeze touches the water, slicks between.
   float breeze = mix(0.58, 1.30, smoothstep(0.30, 0.72, cat.b * 0.65 + big.b * 0.35));
-  float rough = (0.115 + 0.20 * uChop + 0.05 * uWind) * breeze * (1.0 - 0.45 * shoal);
+  // The lagoon only knows the breath of the wind, never the swell.
+  float still = stillAt(p);
+  float rough = (0.115 + 0.20 * uChop + 0.05 * uWind) * breeze * (1.0 - 0.45 * shoal) * mix(1.0, 0.26 + 0.34 * uWind, still);
   vec2 slope = wave.yz;
   slope += ((a.rg - 0.5) * 1.05 + (b.rg - 0.5) * vec2(1.0) + (c.rg - 0.5) * 0.92 + (d.gr - 0.5) * 0.62) * rough * 2.0;
   slope += (big.rg - 0.5) * 0.34 * rough;
@@ -134,7 +136,7 @@ void main(){
     // coming through the thin upper part of a wave that hides the moon.
     float power = (0.30 + 0.70 * uMoonVisible) * (0.45 + 0.55 * uSunPower);
     vec3 day = uSkyHorizon * 0.62 + uSkyTop * 0.75 + uMoonColor * 0.22 * power;
-    vec3 lagoon = vec3(0.022, 0.215, 0.205) * day;
+    vec3 lagoon = mix(vec3(0.022, 0.215, 0.205), vec3(0.034, 0.150, 0.112), still) * day;
     float crest = clamp(wave.x / max(0.35, uWaveHeight * 1.25), -1.0, 1.0);
     float toward = pow(max(dot(-V, normalize(vec3(uMoonDir.x, 0.10, uMoonDir.z))), 0.0), 3.0);
     float thin = max(crest + 0.25, 0.0) * (0.22 + 1.5 * toward) * smoothstep(0.02, 0.34, length(slope));
@@ -186,13 +188,46 @@ void main(){
     float caps = smoothstep(0.62, 1.12, turning) * smoothstep(0.85, 2.3, uWaveHeight * (0.7 + 0.5 * uChop));
     foam += caps * (0.30 + 0.90 * smoothstep(0.28, 0.72, bubbles));
     foam += 0.34 * smoothstep(0.30, 1.0, turning) * smoothstep(1.0, 2.6, uWaveHeight) * smoothstep(0.46, 0.80, veil);
-    foam = clamp(foam, 0.0, 1.0);
+    foam = clamp(foam, 0.0, 1.0) * (1.0 - 0.97 * still);
     vec3 foamLight = uSkyHorizon * 0.46 + uSkyTop * 0.32 + uMoonColor * 0.34 * power + uGlow * 0.10;
     col = mix(col, foamLight * (0.80 + 0.25 * bubbles), foam * 0.90);
 
-    alpha = 1.0 - exp(-depth * 0.42 / max(0.30, V.y)) * (1.0 - fresnel) * (1.0 - foam);
+    alpha = 1.0 - exp(-depth * mix(0.42, 0.17, still) / max(0.30, V.y)) * (1.0 - fresnel) * (1.0 - foam);
     alpha *= smoothstep(0.0, 0.05, depth);
     col += (uWaterLight * 0.58 + uGlow * 0.24) * ring;
+    // Hanaikada: what the trees let go of gathers in rafts on the still water.
+    if (still > 0.3 && dist < 75.0 && depth > 0.03){
+      for (int i = 0; i < 3; i++){
+        vec4 from = i == 0 ? vec4(164.5, 82.0, 8.5, 2.0) : i == 1 ? vec4(97.5, 90.0, 8.0, 0.0) : vec4(99.5, 78.5, 6.0, 1.0);
+        vec2 off = p - from.xy;
+        float drift = texture2D(uSeaDetail, p / 19.0 + vec2(0.21 * float(i), t * 0.0011)).b;
+        float cover = exp(-dot(off, off) / (from.z * from.z)) * smoothstep(0.34, 0.62, drift) * 1.05;
+        if (cover < 0.03) continue;
+        float seen = 0.0, tone = 0.5;
+        for (int l = 0; l < 2; l++){
+          vec2 g = (p + t * vec2(0.012, -0.007) * float(l + 1)) * (l == 0 ? 6.6 : 9.1) + 0.05 * slope, cell = floor(g);
+          vec2 o = fract(g) - 0.5 - (hash22(cell + float(l) * 31.0) - 0.5) * 0.5;
+          float a = atan(o.y, o.x) + hash12(cell + 5.0) * 6.28 + 0.4 * sin(uTime * 0.4 + cell.x);
+          float edge = from.w < 0.5 ? 0.19 + 0.21 * abs(cos(a * 2.5)) : from.w < 1.5 ? 0.34 * smoothstep(-0.2, 0.25, cos(a)) + 0.05 : 0.20 + 0.09 * cos(a * 2.0);
+          float leaf = (1.0 - smoothstep(edge * 0.8, edge, length(o))) * step(hash12(cell + 17.0), cover);
+          if (leaf > seen){ seen = leaf; tone = hash12(cell + 9.0); }
+        }
+        vec3 hue = from.w < 0.5 ? mix(vec3(0.45, 0.04, 0.02), vec3(0.75, 0.22, 0.04), tone * tone) : from.w < 1.5 ? vec3(0.82, 0.56, 0.07) : mix(vec3(0.84, 0.52, 0.62), vec3(0.94, 0.78, 0.83), tone);
+        float lit = mix(seen, cover * 0.5, smoothstep(9.0, 40.0, dist));
+        col = mix(col, hue * (0.75 + 0.35 * tone) * (uSkyTop * 0.5 + uSkyMid * 0.3 + uSkyHorizon * 0.2 + (uMoonColor * 0.6 + uGlow * 0.4) * power * 0.8), lit * 0.95);
+        alpha = max(alpha, lit);
+      }
+    }
+    if (uPlankton * still > 0.005 && dist < 160.0){
+      // Living light: it wakes where the water is touched, and drifts in veils.
+      float veilA = texture2D(uSeaDetail, p / 23.0 + t * vec2(0.0035, -0.0021)).b;
+      float veilB = texture2D(uSeaDetail, p.yx / 13.0 - t * vec2(0.0043, 0.0027)).b;
+      float specks = texture2D(uSeaDetail, p / 2.9 + t * vec2(0.004, 0.003) + 0.02 * b.rg).b * texture2D(uSeaDetail, p.yx / 1.7 - t * vec2(0.006, 0.002)).b;
+      float twinkle = 0.55 + 0.45 * sin(uTime * 1.7 + 40.0 * veilB + p.x * 0.8);
+      float living = smoothstep(0.42, 0.78, veilA * 0.6 + veilB * 0.4) * (0.10 + 1.5 * smoothstep(0.44, 0.66, specks) * twinkle);
+      living += 2.1 * ring + 0.5 * smoothstep(0.55, 0.05, depth) * veilB;
+      col += mix(vec3(0.02, 0.34, 0.62), vec3(0.10, 0.92, 0.78), veilB) * living * uPlankton * still * (1.0 - fresnel * 0.7);
+    }
     col = applyFog(col, vWorld);
     // Meet the skydome beyond the mist even in the highest aerial shot.
     if (dist > 400.0) {

@@ -4,6 +4,7 @@ import { NOISE, COMMON_UNIFORMS, SKY, FOG, PAINTERLY_LIGHT, MEADOW, WIND } from 
 import { createTerrainDetailTexture } from './textures.js';
 import { createStoneGeometry } from './groundStones.js';
 import { onLayers, SHADOW, MIRROR } from '../render/layers.js';
+import { CARPETS, GARDEN_TRAILS, carveLagoon, gardenGround } from './lagoon.js';
 
 // Single source of truth for the unified coastal island of Endless Tide:
 // - Moonlit sandy bay to the west (x < -46)
@@ -82,6 +83,8 @@ export const TRAILS = [
   [[32.3, 90.3], [34, 85], [33, 78], [30, 70], [24, 62], [20, 52],
     [18, 39], [12, 28], [12, 14], [8, 8], [3.5, 5.25]],
 ];
+const COAST_TRAILS = TRAILS.length;
+TRAILS.push(...GARDEN_TRAILS);
 
 // Project onto the segments, not just the sparse waypoints. The old nearest-
 // point distance left holes every 4–5 m in both the path and its soundscape.
@@ -91,10 +94,12 @@ const segments = TRAILS.flatMap((points, trail) => points.slice(1).map(([x1, z1]
   return { x, z, dx, dz, inv: 1 / (dx * dx + dz * dz), i, trail };
 }));
 
-export function pathInfo(x, z) {
+/** The nearest trail. `coast` leaves out those of the water garden. */
+export function pathInfo(x, z, coast = false) {
   let minD2 = Infinity;
   let t = 0, trail = 0;
   for (const s of segments) {
+    if (coast && s.trail >= COAST_TRAILS) break;
     const dx = x - s.x, dz = z - s.z;
     const k = clamp((dx * s.dx + dz * s.dz) * s.inv, 0, 1);
     const a = dx - s.dx * k, b = dz - s.dz * k;
@@ -150,7 +155,7 @@ function smoothMax(a, b, span) {
   return Math.max(a, b) + span * 0.25 * w * w;
 }
 
-function sculpt(x, z) {
+function sculpt(x, z, lagoon = true) {
   const d = z - shoreZ(x);
   const broad = vnoise2(x * 0.026, z * 0.026) - 0.5;
   const fine = vnoise2(x * 0.106 + 2.3, z * 0.096) - 0.5;
@@ -235,8 +240,10 @@ function sculpt(x, z) {
     const rock = summit - (summit < 0 ? 82 : 25) * wall + 3.8 * cuts + 3.4 * fine + 1.6 * folded;
     h += (smoothMax(h, rock, 2) - h) * (1 - smoothstep(0.72, 1, r2));
   }
-  return h;
+  return lagoon ? carveLagoon(x, z, h, broad, fine) : h;
 }
+/** The coast as it was before the lagoon: older plantings keep their seeds. */
+export const coastHeight = (x, z) => sculpt(x, z, false);
 
 // Non-uniform spacing puts most triangles along the walk and the cliffs.
 // A shared lattice (not a second approximate height function) keeps footsteps,
@@ -249,7 +256,7 @@ function axis(start, bands) {
   }
   return new Float32Array(values);
 }
-const XS = axis(-510, [[-280, 24], [-154, 47], [-62, 62], [100, 162], [216, 42], [380, 16]]);
+const XS = axis(-510, [[-280, 24], [-154, 47], [-62, 62], [100, 162], [178, 76], [216, 16], [380, 16]]);
 const ZS = axis(-600, [[-255, 32], [-78, 36], [-28, 17], [32, 75], [139, 90], [245, 36], [360, 12]]);
 const NX = XS.length, NZ = ZS.length;
 const HEIGHTS = new Float32Array(NX * NZ);
@@ -341,7 +348,7 @@ export const LANDMARKS = [
 
 function sandCover(x, z, y) {
   const bay = (1 - smoothstep(BEACH_X_MAX - 10, BEACH_X_MAX + 14, x)) * (1 - smoothstep(14, 34, z - shoreZ(x)));
-  const strand = (1 - smoothstep(1.2, 4.2, y)) * smoothstep(-6, 0.4, y);
+  const strand = (1 - smoothstep(1.2, 4.2, y)) * smoothstep(-6, 0.4, y) * (1 - gardenGround(x, z) * smoothstep(0.02, 0.32, y));
   return Math.max(bay * smoothstep(-32, -8, y), strand * 0.88);
 }
 
@@ -402,6 +409,7 @@ ${WIND}
 uniform float uWaveTime;
 uniform sampler2D uDetailMap;
 uniform vec3 uLanternSpots[8];
+uniform vec4 uCarpets[${CARPETS.length}];
 #ifdef INLAID_STONE
 varying vec3 vMineral;
 #endif
@@ -567,6 +575,30 @@ void main(){
     }
   #endif
 
+  // Around the lagoon every shore wears what its own season lets fall.
+  #ifndef INLAID_STONE
+    if (xz.x > 70.0 && xz.x < 186.0 && xz.y > 40.0 && xz.y < 114.0 && camDist < 120.0){
+      for (int i = 0; i < ${CARPETS.length}; i++){
+        vec4 c = uCarpets[i];
+        float cover = 1.15 * exp(-pow(length(xz - c.xy) / c.z, 2.0) * 1.2) * smoothstep(-0.3, 0.12, vWorld.y);
+        if (cover < 0.03) continue;
+        float leaf = 0.0, tone = 0.5;
+        for (int l = 0; l < 2; l++){
+          vec2 g = xz * (l == 0 ? 7.6 : 5.1) + float(i) * 3.7, cell = floor(g);
+          vec2 o = fract(g) - 0.5 - (hash22(cell + float(l) * 31.0) - 0.5) * 0.55;
+          float t = atan(o.y, o.x) + hash12(cell + 5.0) * 6.28, r = length(o);
+          // Five fingers for a maple, a fan for a ginkgo, an oval for a petal.
+          float edge = c.w < 0.5 ? 0.20 + 0.22 * abs(cos(t * 2.5)) : c.w < 1.5 ? 0.36 * smoothstep(-0.2, 0.25, cos(t)) + 0.05 : 0.22 + 0.10 * cos(t * 2.0);
+          float seen = (1.0 - smoothstep(edge * 0.82, edge, r)) * step(hash12(cell + 17.0), cover);
+          if (seen > leaf){ leaf = seen; tone = hash12(cell + 9.0); }
+        }
+        vec3 hue = c.w < 0.5 ? mix(vec3(0.42, 0.035, 0.018), vec3(0.72, 0.20, 0.03), tone * tone) : c.w < 1.5 ? mix(vec3(0.66, 0.40, 0.035), vec3(0.88, 0.62, 0.08), tone) : c.w < 2.5 ? mix(vec3(0.80, 0.46, 0.56), vec3(0.92, 0.72, 0.78), tone) : vec3(0.88, 0.84, 0.82);
+        float blur = smoothstep(7.0, 34.0, camDist);
+        albedo = mix(albedo, hue * (0.72 + 0.4 * tone), mix(leaf, min(cover, 1.0) * 0.55, blur) * 0.94 * (1.0 - uSnow));
+      }
+    }
+  #endif
+
   // Underwater seabed tinting
   if (vWorld.y < 0.0){
     vec3 seabed = mix(vec3(0.08, 0.11, 0.12), vec3(0.02, 0.05, 0.08), smoothstep(0.0, 25.0, -vWorld.y));
@@ -641,6 +673,8 @@ void main(){
 }
 `;
 
+const onTrails = (x, z) => (x > -144 && x < 57 && z > 0 && z < 135) || (x > 40 && x < 182 && z > 44 && z < 124);
+
 // Indexed, watertight triangle surface: one mesh from the back of the island
 // down to the dive floor. No overlapping tiles, skirts or camera-dependent seams.
 export function createGroundGeometry() {
@@ -676,12 +710,12 @@ export function createGroundGeometry() {
     const x = XS[i], z = ZS[j], y = HEIGHTS[k];
     const rock = 1 - smoothstep(0.58, 0.88, normal.getY(k));
     const sand = sandCover(x, z, y) * (1 - rock);
-    const wetRock = (1 - sand) * (1 - smoothstep(-3, 5, y));
+    const wetRock = (1 - sand) * (1 - smoothstep(-3, 5, y)) * (1 - gardenGround(x, z));
     const granite = Math.max(rock, wetRock);
     biomes[4 * k] = sand;
     biomes[4 * k + 1] = 1 - granite - sand;
     biomes[4 * k + 2] = granite;
-    if (x > -144 && x < 57 && z > 0 && z < 130) {
+    if (onTrails(x, z)) {
       const { dist, trail } = pathInfo(x, z);
       const path = trail ? 1 - smoothstep(0.45, 1.75, dist) : 1 - smoothstep(1.35, 2.9, dist);
       const hd = Math.hypot(x - HOUSE_POS.x, z - HOUSE_POS.z);
@@ -732,11 +766,12 @@ export function createBiomeMap([x0, z0, width, depth], w, h) {
     const z = z0 + (j + 0.5) * depth / h;
     for (let k = 0; k < w; k++, i += 4) {
       const x = x0 + (k + 0.5) * width / w, y = terrainHeight(x, z);
-      if (y < 0.5) continue;
+      // Turf starts above the reach of the waves, but at the very edge of the lagoon.
+      if (y < 0.5 && !(y > 0.12 && gardenGround(x, z) > 0.5)) continue;
       const rock = 1 - smoothstep(0.62, 0.84, terrainNormal(x, z, n).y);
       const sand = Math.min(1, sandCover(x, z, y)) * (1 - rock);
       let path = 0;
-      if (x > -144 && x < 57 && z > 0 && z < 135) {
+      if (onTrails(x, z)) {
         const p = pathInfo(x, z);
         path = p.trail ? 1 - smoothstep(0.7, 2.0, p.dist) : 1 - smoothstep(1.6, 3.2, p.dist);
         path = Math.max(path, 1 - smoothstep(5.6, 8.4, Math.hypot(x - HOUSE_POS.x, z - HOUSE_POS.z)));
@@ -744,7 +779,8 @@ export function createBiomeMap([x0, z0, width, depth], w, h) {
         path = Math.max(path, 0.8 * (1 - smoothstep(1.2, 2.8, Math.hypot(x - GARDEN_POS.x - 4.8, z - GARDEN_POS.z + 1.6))));
       }
       out[i] = 255 * sand;
-      out[i + 1] = 255 * Math.max(0, 1 - rock - sand * 1.35);
+      const wash = y < 1.6 ? gardenGround(x, z) : 1;
+      out[i + 1] = 255 * wash * Math.max(0, 1 - rock - sand * 1.35);
       out[i + 2] = 255 * rock;
       out[i + 3] = 255 * path;
     }
@@ -762,6 +798,7 @@ export function createTerrain({ lowPower = false } = {}) {
       ...U,
       uDetailMap: { value: createTerrainDetailTexture() },
       uLanternSpots: { value: lanternUniform },
+      uCarpets: { value: CARPETS.map((c) => new THREE.Vector4(...c)) },
     },
     vertexShader: terrainVert,
     fragmentShader: terrainFrag,

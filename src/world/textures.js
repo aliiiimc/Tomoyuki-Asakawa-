@@ -361,21 +361,22 @@ export function createNocturnePrintTexture() {
   return finalize(cv, { srgb: true, repeat: false, aniso: 4 });
 }
 
-// Four kinds of foliage on one 1024 px sheet, seen as small sprays that the
-// canopies turn in every direction: 0 pine needles, 1 cherry blossom,
-// 2 broad leaves, 3 hydrangea. Colours are bled under the transparent texels
+// Eight kinds of foliage on one sheet, seen as small sprays that the canopies
+// turn in every direction: 0 pine needles, 1 cherry blossom, 2 broad leaves,
+// 3 hydrangea, 4 maple, 5 ginkgo, 6 camellia, 7 white plum. Colours are bled under the transparent texels
 // so that the mip chain never draws a dark outline.
 export function createFoliageAtlas() {
   const S = 512;
   const cv = document.createElement('canvas');
-  cv.width = cv.height = S * 2;
+  cv.width = S * 4;
+  cv.height = S * 2;
   const ctx = cv.getContext('2d', { willReadFrequently: true });
   const r = rng(77);
   const tau = Math.PI * 2;
   const rand = (a, b) => a + (b - a) * r();
   const inCell = (i, draw) => {
     ctx.save();
-    ctx.translate((i % 2) * S, Math.floor(i / 2) * S);
+    ctx.translate((i % 4) * S, Math.floor(i / 4) * S);
     ctx.beginPath();
     ctx.rect(0, 0, S, S);
     ctx.clip();
@@ -494,17 +495,160 @@ export function createFoliageAtlas() {
     }
   });
 
-  const img = ctx.getImageData(0, 0, 2 * S, 2 * S), px = img.data;
-  const under = [[52, 92, 56], [240, 190, 206], [70, 116, 46], [96, 122, 128]];
+  // Momiji: seven narrow, toothed fingers on a hand no wider than a coin.
+  const momiji = (x, y, size, turn, c) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(turn);
+    ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
+    ctx.beginPath();
+    for (let i = 0; i < 7; i++) {
+      const a = (i - 3) * 0.62, l = size * (1 - 0.055 * Math.abs(i - 3) ** 1.55), sx = Math.sin(a), sy = -Math.cos(a);
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(sx * l * 0.45 - sy * size * 0.17, sy * l * 0.45 + sx * size * 0.17, sx * l, sy * l);
+      ctx.quadraticCurveTo(sx * l * 0.45 + sy * size * 0.17, sy * l * 0.45 - sx * size * 0.17, 0, 0);
+    }
+    ctx.fill();
+    ctx.strokeStyle = `rgba(${c[0] * 0.55},${c[1] * 0.5},${c[2] * 0.5},.75)`;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (let i = 0; i < 7; i++) { const a = (i - 3) * 0.62; ctx.moveTo(0, 0); ctx.lineTo(Math.sin(a) * size * 0.8, -Math.cos(a) * size * 0.8); }
+    ctx.moveTo(0, 0); ctx.lineTo(2, size * 0.5);
+    ctx.stroke();
+    ctx.restore();
+  };
+  inCell(4, () => {
+    for (let i = 0; i < 175; i++) {
+      const a = rand(0, tau), d = Math.sqrt(r()) * 188, lit = 0.52 + 0.48 * i / 175, k = r();
+      momiji(256 + Math.cos(a) * d, 256 + Math.sin(a) * d, rand(30, 50), rand(0, tau), k < 0.66 ? [rand(196, 236) * lit, rand(34, 74) * lit, rand(26, 42) * lit] : [rand(232, 250) * lit, rand(96, 142) * lit, rand(30, 46) * lit]);
+    }
+  });
+  inCell(5, () => {
+    for (let i = 0; i < 165; i++) {
+      const a = rand(0, tau), d = Math.sqrt(r()) * 190, lit = 0.62 + 0.38 * i / 165, size = rand(26, 42);
+      ctx.save();
+      ctx.translate(256 + Math.cos(a) * d, 256 + Math.sin(a) * d);
+      ctx.rotate(rand(0, tau));
+      ctx.scale(1, rand(0.6, 1));
+      const g = ctx.createRadialGradient(0, 0, 2, 0, 0, size);
+      g.addColorStop(0, `rgb(${190 * lit},${168 * lit},${46 * lit})`);
+      g.addColorStop(1, `rgb(${252 * lit},${204 * lit},${52 * lit})`);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      for (let k = 0; k <= 16; k++) { const b = -2.55 + k / 16 * 1.96, l = size * (k === 8 ? 0.66 : 0.95 + 0.06 * Math.sin(k * 2.7)); ctx.lineTo(Math.cos(b) * l, Math.sin(b) * l); }
+      ctx.fill();
+      ctx.strokeStyle = `rgba(${150 * lit},${120 * lit},${30 * lit},.6)`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let k = 1; k < 8; k++) { const b = -2.55 + k / 8 * 1.96; ctx.moveTo(0, 0); ctx.lineTo(Math.cos(b) * size * 0.85, Math.sin(b) * size * 0.85); }
+      ctx.moveTo(0, 0); ctx.lineTo(2, size * 0.7);
+      ctx.stroke();
+      ctx.restore();
+    }
+  });
+  inCell(6, () => {
+    // Waxy leaves, and the red camellias of the cold months between them.
+    for (let i = 0; i < 135; i++) {
+      const a = rand(0, tau), d = Math.sqrt(r()) * 160, lit = 0.42 + 0.58 * i / 135 + rand(-0.06, 0.06);
+      leaf(256 + Math.cos(a) * d, 256 + Math.sin(a) * d, rand(50, 78), rand(17, 25), a + Math.PI / 2 + rand(-0.9, 0.9), [rand(34, 58) * lit, rand(92, 122) * lit, rand(44, 62) * lit]);
+    }
+    for (const [x, y, s] of [[170, 176, 44], [330, 236, 50], [226, 352, 42], [366, 372, 34], [128, 300, 30]]) {
+      for (let ring = 0; ring < 3; ring++) for (let i = 0; i < 6; i++) {
+        const a = tau * (i + ring * 0.5) / 6, d = s * (0.52 - ring * 0.18), k = 0.70 + ring * 0.16;
+        ctx.fillStyle = `rgb(${224 * k},${38 * k},${58 * k})`;
+        ctx.beginPath();
+        ctx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, s * (0.50 - ring * 0.10), 0, tau);
+        ctx.fill();
+      }
+      ctx.fillStyle = 'rgb(250,206,96)';
+      ctx.beginPath(); ctx.arc(x, y, s * 0.20, 0, tau); ctx.fill();
+    }
+  });
+  inCell(7, () => {
+    ctx.strokeStyle = 'rgb(66,46,44)';
+    ctx.lineWidth = 6;
+    for (let i = 0; i < 7; i++) { const a = rand(0, tau); ctx.beginPath(); ctx.moveTo(256, 256); ctx.lineTo(256 + Math.cos(a) * 205, 256 + Math.sin(a) * 205); ctx.stroke(); }
+    for (let i = 0; i < 105; i++) {
+      const a = rand(0, tau), d = Math.sqrt(r()) * 205, x = 256 + Math.cos(a) * d, y = 256 + Math.sin(a) * d, s = rand(9, 15), lit = 0.72 + 0.28 * i / 105, turn = rand(0, tau);
+      for (let k = 0; k < 5; k++) {
+        ctx.fillStyle = `rgb(${252 * lit},${244 * lit},${238 * lit})`;
+        ctx.beginPath(); ctx.arc(x + Math.cos(turn + k * tau / 5) * s * 0.75, y + Math.sin(turn + k * tau / 5) * s * 0.75, s * 0.68, 0, tau); ctx.fill();
+      }
+      ctx.fillStyle = `rgb(${236 * lit},${150 * lit},${150 * lit})`;
+      ctx.beginPath(); ctx.arc(x, y, s * 0.36, 0, tau); ctx.fill();
+    }
+  });
+
+  const img = ctx.getImageData(0, 0, 4 * S, 2 * S), px = img.data;
+  const under = [[52, 92, 56], [240, 190, 206], [70, 116, 46], [96, 122, 128], [190, 58, 34], [226, 180, 48], [40, 88, 46], [236, 224, 220]];
   for (let y = 0, i = 0; y < 2 * S; y++) {
-    for (let x = 0; x < 2 * S; x++, i += 4) {
+    for (let x = 0; x < 4 * S; x++, i += 4) {
       if (px[i + 3] > 24) continue;
-      const c = under[(x >= S ? 1 : 0) + (y >= S ? 2 : 0)];
+      const c = under[Math.floor(x / S) + (y >= S ? 4 : 0)];
       px[i] = c[0]; px[i + 1] = c[1]; px[i + 2] = c[2];
     }
   }
-  const t = new THREE.DataTexture(new Uint8Array(px.buffer), 2 * S, 2 * S);
+  const t = new THREE.DataTexture(new Uint8Array(px.buffer), 4 * S, 2 * S);
   t.colorSpace = THREE.SRGBColorSpace;
+  t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.anisotropy = 4;
+  t.needsUpdate = true;
+  return t;
+}
+
+// Hanging twigs, tiled along their length: weeping cherry on the left half,
+// willow on the right. The top row of texels meets the bottom one.
+export function createStrandTexture() {
+  const W = 256, H = 512, cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = H;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  const r = rng(909), rand = (a, b) => a + (b - a) * r(), tau = Math.PI * 2;
+  const wrapped = (y, draw) => { for (const d of [-H, 0, H]) if (y + d > -60 && y + d < H + 60) draw(y + d); };
+  ctx.save();
+  ctx.beginPath(); ctx.rect(0, 0, W / 2, H); ctx.clip();
+  ctx.fillStyle = 'rgb(84,58,50)';
+  ctx.fillRect(62, 0, 4, H);
+  for (let i = 0; i < 150; i++) {
+    const x = 64 + rand(-1, 1) * rand(6, 44), size = rand(8, 14), lit = 0.70 + 0.30 * i / 150, turn = rand(0, tau), squash = rand(0.6, 1), bud = r() < 0.22;
+    wrapped(rand(0, H), (y) => {
+      ctx.save(); ctx.translate(x, y); ctx.rotate(turn); ctx.scale(1, squash);
+      for (let k = 0; k < 5; k++) {
+        ctx.fillStyle = bud ? `rgb(${226 * lit},${112 * lit},${146 * lit})` : `rgb(${252 * lit},${(k % 2 ? 190 : 206) * lit},${(k % 2 ? 208 : 220) * lit})`;
+        ctx.beginPath(); ctx.ellipse(Math.cos(k * tau / 5) * size * 0.55, Math.sin(k * tau / 5) * size * 0.55, size * (bud ? 0.3 : 0.52), size * (bud ? 0.26 : 0.40), k * tau / 5, 0, tau); ctx.fill();
+      }
+      ctx.fillStyle = `rgb(${232 * lit},${142 * lit},${166 * lit})`;
+      ctx.beginPath(); ctx.arc(0, 0, size * 0.15, 0, tau); ctx.fill();
+      ctx.restore();
+    });
+  }
+  ctx.restore();
+  ctx.save();
+  ctx.beginPath(); ctx.rect(W / 2, 0, W / 2, H); ctx.clip();
+  ctx.fillStyle = 'rgb(120,120,58)';
+  ctx.fillRect(190, 0, 3, H);
+  for (let i = 0; i < 96; i++) {
+    const side = i % 2 ? 1 : -1, l = rand(42, 66), a = side * rand(0.30, 0.72), lit = 0.62 + 0.38 * r();
+    wrapped(rand(0, H), (y) => {
+      ctx.save(); ctx.translate(191, y); ctx.rotate(-a);
+      ctx.fillStyle = `rgb(${rand(120, 158) * lit},${rand(172, 200) * lit},${rand(64, 92) * lit})`;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(6, l * 0.35, 0, l); ctx.quadraticCurveTo(-6, l * 0.35, 0, 0); ctx.fill();
+      ctx.restore();
+    });
+  }
+  ctx.restore();
+  const img = ctx.getImageData(0, 0, W, H), px = img.data;
+  for (let i = 0; i < px.length; i += 4) {
+    if (px[i + 3] > 24) continue;
+    const c = (i / 4) % W < W / 2 ? [244, 188, 206] : [118, 158, 66];
+    px[i] = c[0]; px[i + 1] = c[1]; px[i + 2] = c[2];
+  }
+  const t = new THREE.DataTexture(new Uint8Array(px.buffer), W, H);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapT = THREE.RepeatWrapping;
   t.generateMipmaps = true;
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.magFilter = THREE.LinearFilter;

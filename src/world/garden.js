@@ -1,0 +1,67 @@
+import * as THREE from 'three';
+import { obstacleField } from './coastalCraft.js';
+import { craftMaterial, duskUniform, lampUniform } from './craft.js';
+import { boatGeometry, bridgeFloor, buildGardenCraft, hammockGeometry, HOOKS, planksFloor, slabFloor, stageFloor, steppingFloor, verandaFloor, verandaWorld } from './gardenCraft.js';
+import { gardenPlants } from './gardenPlants.js';
+import { gardenLife } from './gardenLife.js';
+import { createHarp } from './harp.js';
+import { onLayers, MIRROR, SHADOW } from '../render/layers.js';
+import { BOAT, ISLET, LAGOON, STAGE, nearGarden } from './lagoon.js';
+import { terrainHeight } from './terrain.js';
+
+/** The water garden: everything around, on and in the lagoon. */
+export function createGarden({ lowPower = false } = {}) {
+  const group = new THREE.Group();
+  group.name = 'Water garden';
+  const obstacles = obstacleField(), solid = obstacles.add, craft = craftMaterial();
+  const plants = gardenPlants(solid, { lowPower });
+  for (const [name, geometry] of buildGardenCraft(solid)) {
+    const mesh = new THREE.Mesh(geometry, craft);
+    mesh.name = name;
+    group.add(mesh);
+  }
+  const wood = new THREE.Mesh(plants.wood, craft);
+  wood.name = 'Water garden · trunks';
+  group.add(wood, plants.group);
+
+  const hammock = new THREE.Mesh(hammockGeometry(), craft);
+  hammock.name = 'Water garden · hammock';
+  hammock.position.copy(HOOKS[0]).lerp(HOOKS[1], 0.5);
+  hammock.rotation.y = Math.atan2(-(HOOKS[1].z - HOOKS[0].z), HOOKS[1].x - HOOKS[0].x);
+  hammock.rotation.order = 'YXZ';
+  const boat = new THREE.Mesh(boatGeometry(), craft);
+  boat.name = 'Water garden · boat';
+  boat.position.set(BOAT.x, 0, BOAT.z);
+  const harp = createHarp(), life = gardenLife({ lowPower });
+  group.add(hammock, boat, harp.group, life.solid);
+  onLayers(group, SHADOW, MIRROR);
+  group.add(life.group);
+
+  // The eight lamps that light what stands around them.
+  const w1 = verandaWorld(2.5, 0.3, 0.35), w2 = verandaWorld(-2.45, 0.3, 1.85);
+  [[STAGE.x + 2.37, STAGE.y + 0.3, STAGE.z + 2.37], [STAGE.x - 2.37, STAGE.y + 0.3, STAGE.z - 2.37], [w1.x, w1.y, w1.z], [w2.x, w2.y, w2.z],
+    [ISLET.x - 0.5, terrainHeight(ISLET.x - 0.5, ISLET.z) + 0.85, ISLET.z + 0.1], [95.6, terrainHeight(95.6, 101.5) + 0.7, 101.5], [168.4, terrainHeight(168.4, 71) + 0.7, 71], [101.2, terrainHeight(101.6, 63.2) + 2.1, 64.2],
+  ].forEach((p, i) => lampUniform.value[i].set(...p, 1));
+
+  const floors = [stageFloor, planksFloor, bridgeFloor, verandaFloor, slabFloor, steppingFloor];
+  return {
+    group, hammock, boat, plants, harp, life,
+    getFloorHeight(x, z) {
+      if (!nearGarden(x, z)) return null;
+      for (const f of floors) { const y = f(x, z); if (y !== null) return y; }
+      return null;
+    },
+    resolveCollision: obstacles.resolveCollision,
+    update(dt, mood, t, eye) {
+      const near = Math.hypot(eye.x - LAGOON.x, eye.z - LAGOON.z);
+      group.visible = near < (lowPower ? 230 : 340);
+      life.solid.visible = near < 170;
+      life.update(dt, mood, t, near);
+      duskUniform.value = 1 - 0.78 * mood.sun * Math.min(1, mood.sunPower);
+      plants.uOpen.value = 0.12 + 0.88 * mood.sun;
+      hammock.rotation.x = 0.045 * Math.sin(t * 1.25) * (0.5 + mood.wind);
+      boat.position.y = 0.012 * Math.sin(t * 0.9);
+      boat.rotation.set(0.01 * Math.sin(t * 0.7), 0.5 + 0.03 * Math.sin(t * 0.19), 0.014 * Math.sin(t * 0.83 + 1));
+    },
+  };
+}
