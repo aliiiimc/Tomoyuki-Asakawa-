@@ -236,10 +236,28 @@ export function modeller(seed = 1) {
       g.setAttribute('aKind', new THREE.Float32BufferAttribute(kinds, 1));
       g.setAttribute('aSway', new THREE.Float32BufferAttribute(sways, 2));
       g.setIndex(pos.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
-      return g;
+      return mendNormals(g);
     },
   };
   return m;
+}
+
+/**
+ * Where a sheet closes to a point its last vertex belongs to no real triangle and
+ * is left without a normal: the shader then divides by zero, and the bloom spreads
+ * that one pixel over half the screen. Such a vertex borrows from its neighbours.
+ */
+export function mendNormals(g) {
+  const n = g.attributes.normal, bare = new Map();
+  for (let i = 0; i < n.count; i++) if (!(Math.hypot(n.getX(i), n.getY(i), n.getZ(i)) > 0.1)) bare.set(i, [0, 0, 0]);
+  if (!bare.size) return g;
+  const at = g.index ? g.index.array : Uint32Array.from({ length: n.count }, (_, i) => i);
+  for (let k = 0; k < at.length; k += 3) for (let a = 0; a < 3; a++) {
+    const sum = bare.get(at[k + a]);
+    if (sum) for (let b = 1; b < 3; b++) { const j = at[k + (a + b) % 3]; if (!bare.has(j)) { sum[0] += n.getX(j); sum[1] += n.getY(j); sum[2] += n.getZ(j); } }
+  }
+  for (const [i, [x, y, z]] of bare) { const l = Math.hypot(x, y, z); l > 1e-3 ? n.setXYZ(i, x / l, y / l, z / l) : n.setXYZ(i, 0, 1, 0); }
+  return g;
 }
 
 /** A water-worn boulder: chiselled, lobed, flat enough to sit in the ground. */

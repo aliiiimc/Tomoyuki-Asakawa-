@@ -121,7 +121,7 @@ export function createGardenSound(ctx, { out, close, reverb, noise }) {
         bell = now + 1.4 + Math.random() * 4.5;
       }
       if (bird > 0.05 && now > song) { warbler(bird * (0.35 + 0.65 * Math.random())); song = now + 7 + Math.random() * 16; }
-      if (night > 0.05 && now > trill) { cricket(night * (0.4 + 0.6 * Math.random())); trill = now + 0.5 + Math.random() * 1.8; }
+      if (night > 0.05 && now > trill) { cricket(1.5 * night * (0.4 + 0.6 * Math.random())); trill = now + 0.5 + Math.random() * 1.8; }
     },
   };
 }

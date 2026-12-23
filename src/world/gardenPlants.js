@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { U } from '../engine/uniforms.js';
 import { NOISE, COMMON_UNIFORMS, SKY, FOG, PAINTERLY_LIGHT, WIND } from '../gl/chunks.js';
 import { canopy, PINE, SAKURA, LEAF, AJISAI, MOMIJI, ICHO, TSUBAKI, UME } from './botany.js';
-import { modeller, rng, BARK, PETAL } from './kit.js';
+import { mendNormals, modeller, rng, BARK, PETAL } from './kit.js';
 import { LAMPLIGHT, duskUniform, lampUniform } from './craft.js';
 import { createStrandTexture } from './textures.js';
 import { pathInfo, terrainHeight, terrainNormal } from './terrain.js';
@@ -371,7 +371,7 @@ function lotusGeometry(kind) {
   g.setAttribute('aPetal', new THREE.Float32BufferAttribute(part, 3));
   g.setIndex(idx);
   g.computeVertexNormals();
-  return g;
+  return mendNormals(g);
 }
 
 export function gardenPlants(solid, { lowPower = false } = {}) {

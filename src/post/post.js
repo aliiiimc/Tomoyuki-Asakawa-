@@ -229,6 +229,10 @@ export function createPost(renderer, scene, camera, { lowPower }) {
   composer.addPass(paint);
 
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.48, 0.72, 0.98);
+  // One pixel gone wrong anywhere must stay one pixel: a blur would spread it.
+  const sieve = bloom.materialHighPassFilter;
+  sieve.fragmentShader = sieve.fragmentShader.replace('vec4 texel = texture2D( tDiffuse, vUv );', `vec4 texel = texture2D( tDiffuse, vUv );
+      if (!(texel.r >= 0.0 && texel.g >= 0.0 && texel.b >= 0.0 && texel.r + texel.g + texel.b < 3000.0)) texel = vec4(0.0, 0.0, 0.0, 1.0);`);
   composer.addPass(bloom);
 
   const final = new ShaderPass(FinalShader);

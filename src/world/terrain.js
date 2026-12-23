@@ -345,7 +345,7 @@ export const LANDMARKS = [
   { id: 'room', label: 'The Room', jp: '部屋', pos: [HOUSE_POS.x + 0.4, HOUSE_FLOOR_Y + 1.62, HOUSE_POS.z + 1.2], yaw: HOUSE_POS.rotY, pitch: -0.02 },
   { id: 'deep', label: 'The Deep', jp: '群青', pos: [-70, -18, -140], yaw: 0, pitch: -0.15 },
   // The water garden, one shore after another.
-  { id: 'veranda', region: 'garden', label: 'The Veranda', jp: '夏の縁側', pos: [112.6, 2.9, 112.4], yaw: -0.46, pitch: -0.03 },
+  { id: 'veranda', region: 'garden', label: 'The Veranda', jp: '夏の縁側', pos: [112.0, 2.9, 112.5], yaw: -0.46, pitch: -0.03 },
   { id: 'maples', region: 'garden', label: 'Maple Falls', jp: '紅葉の滝', pos: [96.2, terrainHeight(96.2, 98.2) + 1.7, 98.2], yaw: 0.86, pitch: 0.06 },
   { id: 'stall', region: 'garden', label: 'The Flower Stall', jp: '冬の花屋', pos: [104.4, terrainHeight(104.4, 59.0) + 1.7, 59.0], yaw: 2.62, pitch: -0.1 },
   { id: 'harp', region: 'garden', label: 'The Moon Harp', jp: '月夜の琴', pos: [129.6, 2.4, 84.9], yaw: 0.16, pitch: 0.02 },
@@ -460,7 +460,10 @@ vec3 carve(vec3 N, float height, float amount){
   vec3 g = sign(det) * (dFdx(height) * r1 + dFdy(height) * r2);
   // Seen edge-on a pixel spans metres of rock: never bend beyond the slope.
   g *= min(1.0, 0.9 * abs(det) / max(length(g) * amount, 1e-6));
-  return normalize(abs(det) * N - clamp(amount, 0.0, 6.0) * g);
+  // Exactly edge-on there is nothing left to bend, nor to normalise.
+  vec3 bent = abs(det) * N - clamp(amount, 0.0, 6.0) * g;
+  float size = length(bent);
+  return size > 1e-12 ? bent / size : N;
 }
 
 void main(){

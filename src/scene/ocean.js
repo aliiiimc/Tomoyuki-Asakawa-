@@ -159,7 +159,7 @@ void main(){
     float nh = max(dot(N, H), 0.0);
     float q = nh * nh * (m2 - 1.0) + 1.0;
     float lobe = m2 / (3.14159 * q * q);
-    float fh = 0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0);
+    float fh = 0.02 + 0.98 * pow(1.0 - clamp(dot(V, H), 0.0, 1.0), 5.0);
     float path = lobe * fh * 0.25 / max(0.18, nv + uMoonDir.y);
     float through = mix(0.30, 1.0, cloudAt(uMoonDir).a);
     float road = min(path * 0.62, 7.0);

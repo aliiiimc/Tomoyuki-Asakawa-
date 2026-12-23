@@ -114,7 +114,7 @@ vec3 starField(vec3 d){
   float dust = fbm(g * 2.3 + 1.7), veil = fbm3(g * vec2(1.3, 2.4) - 4.0);
   float core = 0.55 + 0.45 * cos(lon - 0.55);
   float river = exp(-lat * lat * (21.0 + 26.0 * dust)) * (0.35 + 0.95 * veil);
-  float rift = smoothstep(0.38, 0.66, dust) * exp(-pow((lat + 0.035 + 0.12 * (veil - 0.5)) * 11.0, 2.0));
+  float rift = smoothstep(0.38, 0.66, dust) * exp(-121.0 * (lat + 0.035 + 0.12 * (veil - 0.5)) * (lat + 0.035 + 0.12 * (veil - 0.5)));
   river *= 1.0 - 0.86 * rift;
   acc += mix(vec3(0.20, 0.27, 0.47), vec3(0.62, 0.50, 0.43), core * river) * river * (0.16 + 0.36 * core);
   for (int l = 0; l < 3; l++){

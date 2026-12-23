@@ -47,7 +47,7 @@ void main(){
   float threads = smoothstep(0.42, 0.70, n);
   vec3 N = normalize(vNormal + vec3(n - 0.5, 0.0, vnoise(q * 1.7 + 3.0) - 0.5) * mix(0.55, 0.9, steep));
   if (dot(N, V) < 0.0) N = -N;
-  float fres = 0.03 + 0.97 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+  float fres = 0.03 + 0.97 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0);
   vec3 R = reflect(-V, N); R.y = abs(R.y);
   float shade = sunShadow(vWorld, normalize(vNormal + vec3(0.0, 0.4, 0.0)));
   vec3 light = uSkyTop * 0.42 + uSkyMid * 0.34 + uSkyHorizon * 0.34 + (uMoonColor * 0.55 + uGlow * 0.35) * uSunPower * (0.35 + 0.65 * uMoonVisible) * (0.25 + 0.75 * shade);
@@ -164,7 +164,7 @@ void main(){
   vec3 col = painterlyLight(c, n, V, 0.30, vFin * 0.8, 1.0);
   col += c * lampLight(vWorld, n);
   // At midnight they carry their own lamp.
-  col += mix(c * vec3(0.9, 0.8, 0.7), vec3(0.15, 0.75, 0.85), 0.45) * uPlankton * (0.55 + 0.45 * pow(1.0 - max(dot(n, V), 0.0), 2.0));
+  col += mix(c * vec3(0.9, 0.8, 0.7), vec3(0.15, 0.75, 0.85), 0.45) * uPlankton * (0.55 + 0.45 * pow(1.0 - clamp(dot(n, V), 0.0, 1.0), 2.0));
   col = mix(col, vec3(0.020, 0.105, 0.090) * (uSkyTop + uSkyMid + uSkyHorizon) * 0.7, clamp(-vWorld.y * 0.30, 0.0, 0.7) * (1.0 - 0.6 * uPlankton));
   gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
 }
@@ -663,7 +663,7 @@ function jellies(count) {
     fragmentShader: /* glsl */ `
       ${COMMON_UNIFORMS}varying vec3 vWorld, vNormal, vTag;
       void main(){
-        float rim = pow(1.0 - abs(dot(normalize(vNormal), normalize(cameraPosition - vWorld))), 1.6);
+        float rim = pow(max(1.0 - abs(dot(normalize(vNormal), normalize(cameraPosition - vWorld))), 0.0), 1.6);
         float glow = vTag.x < 0.5 ? 0.20 + 1.1 * rim + 0.9 * smoothstep(0.35, 0.95, cos(vTag.z * 4.0)) * smoothstep(0.62, 0.30, abs(vTag.y - 0.35) * 2.0) : 0.30 * (1.0 - vTag.y);
         gl_FragColor = vec4(mix(vec3(0.10, 0.62, 0.95), vec3(0.75, 0.55, 1.0), 0.5 + 0.5 * sin(vWorld.x * 0.7)) * glow * uPlankton * (1.0 - 0.45 * uUnderwater), 1.0);
       }`,
