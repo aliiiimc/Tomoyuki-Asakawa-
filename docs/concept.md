@@ -53,7 +53,7 @@ falaise, le contrechamp depuis la mer, le rase-mottes, la vue du dessus.
 
 **Trois souvenirs, loin de la mer** (leur météo suit l'humeur du moment : doré, pluie,
 neige, nuit) :
-- **le jardin** : une prairie fleurie, un grand arbre sur une butte, une balançoire vide ;
+- **le jardin** : une prairie fleurie, un grand cerisier en fleur sur une butte, une balançoire vide ;
 - **le chemin** (*michi*, 道) : une piste de campagne, des poteaux et leurs fils, la brume ;
 - **la chambre** : une fenêtre, des rideaux qui respirent, une chaise vide, la lumière (ou
   la pluie) sur la vitre.
@@ -62,18 +62,52 @@ On y entre par un fondu en tache d'encre, comme un souvenir qui remonte. Et des 
 subliminales** (0,2 à 0,5 s) traversent les moments forts : l'orage du 5, le torrent du 3,
 les photographies du 6, le montage de tous les souvenirs dans le 7.
 
+## Second album : Dream, le jardin d'eau
+
+> *夢 ~Dream~ 快適生活サウンド* · Della DCL-305, avril 2002, réédité en 2010 sous le titre
+> *おとなの休日〜 a dreamy day* (DLDH-1846). Onze pièces ; le site en suit cinq, celles de la
+> vidéo choisie.
+
+*Endless Tide* est la nuit et le large ; *Dream* est **l'abri**. Même île, même mer : derrière
+la colline, l'eau se calme, s'éclaircit, tiédit. On n'y traverse rien, on s'y repose. Le lien
+entre les deux n'est pas inventé : Mitsuru Sōma tient la flûte sur les deux disques.
+
+**Quatre saisons autour d'une seule eau.** Dans les vieux contes japonais, le palais sous la
+mer où Urashima Tarō perd le compte des années a un jardin dont chaque côté est une saison
+(四方四季の庭). La lagune reprend ce plan, parce que les cinq pièces font le tour de l'année
+sans quitter l'eau.
+
+| # | Début | Titre | Rive | Ce qu'on voit |
+|---|---|---|---|---|
+| 1 | 0:00 | 微睡みの午後 *Madoromi no Gogo* | sud, été | La véranda, le hamac, les clochettes de verre, le chat. Lotus, lumière verte sous les feuilles, une averse en plein soleil. |
+| 2 | 5:55 | 小春日和 *Koharu Biyori* | ouest, automne | Un jour tiède rendu par l'automne : érables, ginkgo, cascade, feuilles posées sur l'eau, une grue. |
+| 3 | 12:01 | 花とプレゼントを買いに *Hana to Present o Kai ni* | nord, hiver | Une course joyeuse : la charrette de fleurs, un vélo, un ruban rouge, le pont en arc, quelques flocons. |
+| 4 | 17:09 | *Midnight on the Water* | au centre, nuit | La harpe seule sur le ponton. Méduses et plancton s'allument sous les notes ; la lune passe dans la porte ronde. |
+| 5 | 21:29 | *Spring Breeze* | est, printemps | Le cerisier pleureur, les *koinobori*, les moulinets ; tout s'envole, puis l'on se réveille. |
+
+- **Direction** : peu de contraste, blancs crémeux, turquoise, rose et céladon ; plans longs et
+  lents, au ras de l'eau ou juste dessous. Jamais d'orage.
+- **Gestes** : ce qu'on fait ici est petit et sans but. S'endormir, jouer trois notes, laisser
+  la barque choisir, offrir des fleurs à l'eau.
+- **Passage** : on choisit son album à l'entrée ; ensuite, marcher d'un rivage à l'autre suffit
+  pour qu'on vous propose l'autre musique.
+- **Honnêteté** : les débuts des pièces viennent de la vidéo ; à l'intérieur, rien n'a été calé
+  à l'oreille, donc les scènes suivent de longues phrases sans prétendre tomber sur une note.
+  On a trouvé très peu d'avis d'auditeurs sur ce disque, et le site le dit au lieu d'en inventer.
+
 ## Direction artistique : impressionnisme nocturne
 
 - **Whistler**, *Nocturne: Blue and Silver* — palette bleu/argent/vert sombre, brume.
   Les *Nocturnes* de **Debussy** s'en inspirent.
 - **Debussy**, *La Mer* (1905) — la partition originale porte un détail de la *Grande Vague*
-  de **Hokusai**. La boucle : le Japon, la mer, la harpe, Asakawa.
+  de **Hokusai**. La boucle : le Japon, la mer, la harpe, Asakawa. D'où le volcan enneigé
+  au large, posé à côté du chemin de lumière et jamais dessus.
 - Rendu « peint » (filtre de Kuwahara), grain argentique, bloom doux, vignettage.
 - **La retenue** : moments forts (torrent du 3, vertige du 6), jamais d'esbroufe.
 
 ## Expérience
 
-1. **Écran d'entrée** — « Listen with the album » (lecteur YouTube synchronisé) ou
+1. **Écran d'entrée** — le choix de l'album, puis « Listen with the album » (lecteur YouTube synchronisé) ou
    « Drift without music » (ambiance de mer générée).
 2. **La pochette prend vie** — cadre blanc, typographie, la scène 3D dans la fenêtre ;
    le cadre s'ouvre, on entre.
@@ -91,5 +125,7 @@ les photographies du 6, le montage de tous les souvenirs dans le 7.
 - Tracklist et crédits : Discogs (release 11622151), Rate Your Music, Album of The Year, Last.fm.
 - Biographie : Wikipédia (ja) « 朝川朋之 », Face Music (face-music.com/f_artist/asakawa.htm),
   Akiyama Music, CDJournal.
-- Les impressions par morceau viennent de l'écoute de l'auteur du projet et de
+- *Dream* : VGMdb (album 78561), Della (DLDH-1846), Billboard Japan, CDJournal, Tower Records
+  Japan, Amazon.co.jp, CDJapan, Face Music.
+- Pour *Endless Tide*, les impressions par morceau viennent de l'écoute de l'auteur du projet et de
   commentaires d'auditeurs (non cités nommément).

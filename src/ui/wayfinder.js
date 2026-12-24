@@ -1,30 +1,39 @@
 import { LANDMARKS, TRAILS, PIER_POS, clamp, terrainHeight } from '../world/terrain.js';
+import { BRIDGE, CHERRY, GARDEN_TRAILS, PLANKS, STAGE, STALL, VERANDA, nearGarden } from '../world/lagoon.js';
 
-// A small chart of the playable mesh, generated lazily. World x points
-// right, -z north. Chart markers and the bearing use the same anchors.
-const W = 400, H = 268, SCALE = 1.55, CENTER_X = -45, CENTER_Z = 36;
-const label = { beach: 'Pier', path: 'Michi', hill: 'Bench', garden: 'Swing', room: 'House', deep: 'Deep' };
+// Small charts of the playable mesh, generated lazily. World x points right,
+// -z north. Markers and the bearing use the same anchors. The whole island on
+// one, the water garden twice and a half as large on the other.
+const W = 400, H = 268;
+const CHARTS = {
+  island: { scale: 1.55, x: -45, z: 36, step: 8, bar: 50 },
+  lagoon: { scale: 0.42, x: 128, z: 82, step: 1.5, bar: 20 },
+};
+const label = {
+  beach: 'Pier', path: 'Michi', hill: 'Bench', garden: 'Swing', room: 'House', deep: 'Deep',
+  veranda: 'Veranda', maples: 'Falls', stall: 'Flowers', harp: 'Harp', cherry: 'Cherry', bridge: 'Bridge',
+};
 const SHORE = [176, 181, 149], WATER = [24, 52, 64], LAND = [53, 76, 66];
-let relief;
-function reliefChart() {
-  if (relief) return relief;
-  relief = document.createElement('canvas');
-  relief.width = W;
-  relief.height = H;
-  const ctx = relief.getContext('2d');
+function relief(chart) {
+  if (chart.relief) return chart.relief;
+  const { scale, x: cx, z: cz, step } = chart, close = step < 4;
+  const canvas = chart.relief = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
   const img = ctx.createImageData(W, H);
   const heights = new Float32Array(W * H);
   for (let j = 0; j < H; j++) {
     for (let i = 0; i < W; i++) {
       const idx = j * W + i;
-      const y = terrainHeight((i - W / 2) * SCALE + CENTER_X, (j - H / 2) * SCALE + CENTER_Z);
+      const y = terrainHeight((i - W / 2) * scale + cx, (j - H / 2) * scale + cz);
       heights[idx] = y;
       const left = i ? heights[idx - 1] : y;
       const above = j ? heights[idx - W] : y;
-      const shade = clamp((2 * y - above - left) * 8, -20, 30);
-      const contour = Math.floor(y / 8) !== Math.floor(left / 8) || Math.floor(y / 8) !== Math.floor(above / 8);
+      const shade = clamp((2 * y - above - left) * (close ? 26 : 8), -20, 30);
+      const contour = Math.floor(y / step) !== Math.floor(left / step) || Math.floor(y / step) !== Math.floor(above / step);
       const sea = y < 0;
-      const v = (sea ? Math.max(-18, y * 0.32) : y * 0.53) + shade + (contour ? sea ? 5 : 14 : 0);
+      const v = (sea ? Math.max(-18, y * (close ? 4 : 0.32)) : y * (close ? 1.5 : 0.53)) + shade + (contour ? sea ? 5 : close ? 9 : 14 : 0);
       const coast = sea && (above >= 0 || left >= 0) || !sea && (above < 0 || left < 0);
       const rgb = coast ? SHORE : sea ? WATER : LAND;
       for (let k = 0; k < 3; k++) img.data[4 * idx + k] = rgb[k] + v;
@@ -32,9 +41,8 @@ function reliefChart() {
     }
   }
   ctx.putImageData(img, 0, 0);
-  return relief;
+  return canvas;
 }
-const project = (x, z) => [W / 2 + (x - CENTER_X) / SCALE, H / 2 + (z - CENTER_Z) / SCALE];
 
 export function createWayfinder(player, house, foliage) {
   const marker = document.getElementById('bearing');
@@ -46,18 +54,28 @@ export function createWayfinder(player, house, foliage) {
     ['hill', foliage.benchPos],
     ['garden', foliage.swingPos],
     ['room', house.chairWorld],
+    ['veranda', VERANDA],
+    ['stall', STALL],
+    ['harp', STAGE],
+    ['cherry', CHERRY],
+    ['bridge', BRIDGE],
+    ['maples', { x: 91.5, z: 88 }],
   ]);
-  const points = LANDMARKS.map(({ id, pos: [x, y, z] }) => ({ id, name: label[id], ...(anchors.get(id) || { x, y, z }) }));
+  const points = LANDMARKS.map(({ id, region = 'coast', pos: [x, y, z] }) => {
+    const at = anchors.get(id) || { x, y, z };
+    return { id, region, name: label[id], x: at.x, z: at.z };
+  });
   let target = null;
-  function drawChart(el) {
-    const ctx = el.getContext('2d');
+  function drawChart(el, name = 'island') {
+    const ctx = el.getContext('2d'), chart = CHARTS[name], close = name === 'lagoon';
+    const project = (x, z) => [W / 2 + (x - chart.x) / chart.scale, H / 2 + (z - chart.z) / chart.scale];
     ctx.setTransform(2, 0, 0, 2, 0, 0);
-    ctx.drawImage(reliefChart(), 0, 0);
+    ctx.drawImage(relief(chart), 0, 0);
     ctx.strokeStyle = '#f5d397';
     ctx.lineWidth = 1.5;
     ctx.setLineDash([3, 3]);
     ctx.beginPath();
-    for (const trail of TRAILS) {
+    for (const trail of close ? [...GARDEN_TRAILS, PLANKS] : TRAILS) {
       ctx.moveTo(...project(...trail[0]));
       for (let i = 1; i < trail.length; i++) ctx.lineTo(...project(...trail[i]));
     }
@@ -72,11 +90,12 @@ export function createWayfinder(player, house, foliage) {
     ctx.lineTo(W - 16, 37);
     ctx.lineTo(W - 20, 34);
     ctx.fill();
-    ctx.fillText('50 m', 15, H - 18);
-    ctx.fillRect(15, H - 13, 50 / SCALE, 1);
+    ctx.fillText(chart.bar + ' m', 15, H - 18);
+    ctx.fillRect(15, H - 13, chart.bar / chart.scale, 1);
     if (player.enabled) {
       const [x, z] = project(player.position.x, player.position.z);
       const px = clamp(x, 10, W - 10), py = clamp(z, 10, H - 10);
+      if (!close || (px === x && py === z)) {
       ctx.save();
       ctx.translate(px, py);
       ctx.rotate(-player.yaw);
@@ -91,15 +110,19 @@ export function createWayfinder(player, house, foliage) {
       ctx.fill();
       ctx.stroke();
       ctx.restore();
-      if (px !== x || py !== z) {
+      }
+      if ((px !== x || py !== z) && !close) {
         ctx.fillStyle = '#81f4eb';
         ctx.fillText('Off chart', clamp(px + 12, 12, W - 66), clamp(py, 17, H - 12));
       }
     }
-    for (const point of points) {
+    // On the island the garden is one name; its own chart gives the others.
+    const names = close ? points.filter((p) => p.region === 'garden')
+      : [...points.filter((p) => p.region === 'coast' || p === target), { id: 'lagoon', name: 'Garden', x: STAGE.x, z: STAGE.z }];
+    for (const point of names) {
       const [x, z] = project(point.x, point.z);
       const ink = point === target ? '#ffe39c' : '#fff5dc';
-      const alignLeft = point.id === 'beach' || point.id === 'path';
+      const alignLeft = ['beach', 'path', 'bridge', 'lagoon'].includes(point.id);
       const offset = alignLeft ? -9 : 9;
       ctx.beginPath();
       ctx.arc(x, z, point === target ? 5 : 3, 0, 2 * Math.PI);
@@ -120,7 +143,8 @@ export function createWayfinder(player, house, foliage) {
     const to = point => Math.hypot(point.x - p.x, point.z - p.z);
     const nearest = points.reduce((a, b) => to(a) < to(b) ? a : b);
     const current = LANDMARKS.find(lm => lm.id === nearest.id);
-    let name = player.swimming ? 'Open sea' : to(nearest) < 45 ? current.label : 'Coast';
+    const garden = nearGarden(p.x, p.z);
+    let name = player.swimming ? garden ? 'Lagoon' : 'Open sea' : to(nearest) < (garden ? 14 : 45) ? current.label : garden ? 'Water garden' : 'Coast';
     let detail = player.swimming && depth > 0.5 ? Math.round(depth) + ' m deep' : 'Places';
     let angle = yaw;
     if (target) {

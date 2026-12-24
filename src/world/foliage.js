@@ -1,14 +1,17 @@
 import * as THREE from 'three';
-import { canopy, meadow } from './botany.js';
+import { canopy, meadow, PINE, SAKURA, LEAF, AJISAI } from './botany.js';
+import { createGrassField } from './grassField.js';
+import { onLayers, SHADOW, MIRROR } from '../render/layers.js';
 import { coastalCraft, memoryFigure, obstacleField } from './coastalCraft.js';
 import { U } from '../engine/uniforms.js';
-import { NOISE, COMMON_UNIFORMS, SKY, FOG, PAINTERLY_LIGHT } from '../gl/chunks.js';
+import { NOISE, COMMON_UNIFORMS, SKY, FOG, PAINTERLY_LIGHT, WIND } from '../gl/chunks.js';
 import {
   crest, HERO_PINES, FIGURE_POS, GARDEN_POS, HOUSE_POS, PATH_SAMPLES,
   PIER_POS, BENCH_POS, LANTERN_POSITIONS,
-  terrainHeight, terrainNormal, shoreZ, BEACH_X_MAX, pathInfo, clamp, smoothstep,
+  terrainHeight, terrainNormal, coastHeight, shoreZ, BEACH_X_MAX, pathInfo, clamp, smoothstep,
 } from './terrain.js';
 import { waveHeightAt } from '../scene/ocean.js';
+import { nearGarden } from './lagoon.js';
 import { createBarkTexture, createCedarWoodTexture, createTerrainDetailTexture } from './textures.js';
 
 function rng(seed) {
@@ -117,8 +120,9 @@ function taperedTube(curve, segs, rStart, rEnd, radialSegs = 8, rankVal = null, 
 }
 
 const barkVert = /* glsl */ `
+${COMMON_UNIFORMS}
 attribute float aRank;
-uniform float uTime, uWind, uPines;
+uniform float uPines;
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec2 vUv;
@@ -176,6 +180,9 @@ void main(){
 
 const grassVert = /* glsl */ `
 ${COMMON_UNIFORMS}
+${NOISE}
+${WIND}
+uniform vec3 uEye;
 attribute vec4 aP;  // xyz root, w seed
 attribute vec2 aAH; // x: yaw angle, y: height
 varying float vH;
@@ -188,12 +195,10 @@ void main(){
     position.x * c - position.z * s,
     position.y * aAH.y * (1.0 - 0.22 * uSnow),
     position.x * s + position.z * c
-  ) * (0.8 + aP.w * 0.45);
+  ) * (0.8 + aP.w * 0.45) * smoothstep(0.5, 4.0, distance(aP.xyz, uEye));
 
-  // Traveling Ghibli coastal wind waves
-  float gust = sin(uTime * 1.85 + aP.x * 0.085 + aP.z * 0.065) * 0.62
-             + sin(uTime * 3.15 - aP.x * 0.20 + aP.z * 0.15) * 0.38;
-  float windForce = (0.22 + uWind * 0.92) * (0.65 + 0.55 * gust);
+  vec2 w = windAt(aP.xz);
+  float windForce = 1.25 * w.x + 0.16 * w.y;
   float lean = (0.16 + aP.w * 0.24) + windForce;
   vec3 p = aP.xyz + local;
   p.y -= local.y * h * 0.10 * clamp(windForce, 0.0, 1.2);
@@ -395,20 +400,23 @@ export function createFoliage({ lowPower = false } = {}) {
     const px = -12 + rPine() * 115;
     const pz = 22 + rPine() * 78;
     const hd = Math.hypot(px - HOUSE_POS.x, pz - HOUSE_POS.z);
-    const pi = pathInfo(px, pz);
+    const pi = pathInfo(px, pz, true);
     if (hd < 15 || pi.dist < 5.5 || Math.hypot(px - 0, pz - 64) < 18) continue;
+    if (coastHeight(px, pz) < 4) continue;
     const py = terrainHeight(px, pz);
-    if (py < 4) continue;
     pinePlacements.push({ pos: [px, py - 0.3, pz], scale: 6.4 + rPine() * 5.2, hero: false });
   }
 
   const loneIdx = Math.floor(pinePlacements.length * 0.38);
-  const pineWoodGeos = [];
-  const pinePads = [];
+  const allPineWood = [], allPinePads = [];
 
   pinePlacements.forEach((p, idx) => {
     const rank = idx === loneIdx ? 0 : 0.1 + rPine() * 0.88;
     const H = p.scale;
+    // The lagoon was opened later: where it runs, the pine is drawn from the
+    // same seeds and left out, so that the cover ridge keeps its silhouette.
+    const felled = nearGarden(p.pos[0], p.pos[2]) || pathInfo(p.pos[0], p.pos[2]).dist < 3.2;
+    const pineWoodGeos = felled ? [] : allPineWood, pinePads = felled ? [] : allPinePads;
     const base = new THREE.Vector3(...p.pos);
     const leanX = (rPine() - 0.58) * H * 0.25;
     const leanZ = (rPine() - 0.5) * H * 0.14;
@@ -418,7 +426,7 @@ export function createFoliage({ lowPower = false } = {}) {
       base.clone().add(new THREE.Vector3(leanX * 0.76 + (rPine() - 0.5) * H * 0.12, H * 0.62, leanZ * 0.7)),
       base.clone().add(new THREE.Vector3(leanX, H * 0.88, leanZ)),
     ];
-    obstacles.add(trunkPts[1].x, trunkPts[1].z, base.y, base.y + H, H * .052, rank);
+    if (!felled) obstacles.add(trunkPts[1].x, trunkPts[1].z, base.y, base.y + H, H * .052, rank);
     const trunkCurve = new THREE.CatmullRomCurve3(trunkPts);
     pineWoodGeos.push(taperedTube(trunkCurve, 10, H * 0.048, H * 0.012, 7, rank, 4.0));
 
@@ -490,7 +498,7 @@ export function createFoliage({ lowPower = false } = {}) {
   const groves = [
     [-247, 96, 6], [-211, 139, 9], [-183, 92, 5], [-156, 164, 7],
     [-104, 161, 5], [-46, 178, 7], [3, 167, 6], [56, 145, 6],
-    [115, 128, 8], [144, 94, 7],
+    [115, 128, 8],
   ];
   const farPads = [], farBases = [], rGrove = rng(1967);
   for (const [cx, cz, count] of groves) {
@@ -508,7 +516,7 @@ export function createFoliage({ lowPower = false } = {}) {
       const elbow = base.clone().lerp(tip,.49);
       elbow.x += .48;
       const stem = new THREE.CatmullRomCurve3([base, elbow, tip]);
-      pineWoodGeos.push(taperedTube(stem, 5, .042*h, .009*h, 5, rank));
+      allPineWood.push(taperedTube(stem, 5, .042*h, .009*h, 5, rank));
       farBases.push(base);
       obstacles.add(x, z, base.y, tip.y, .052*h, rank);
       const crown = [tip.x, tip.y - h * .22, tip.z, h * .45];
@@ -516,14 +524,14 @@ export function createFoliage({ lowPower = false } = {}) {
         const az = a + b * 2.4, len = h * (.34 - .052 * b);
         const origin = stem.getPointAt(.5 + b * .105);
         const end = origin.clone().add(new THREE.Vector3(Math.sin(az)*len, len*.32, Math.cos(az)*len));
-        pineWoodGeos.push(taperedTube(new THREE.CatmullRomCurve3([origin,end]), 2, .013*h, .043, 4, rank));
+        allPineWood.push(taperedTube(new THREE.CatmullRomCurve3([origin,end]), 2, .013*h, .043, 4, rank));
         farPads.push({ pos:end.toArray(), scale:h*(.39 + .16*rGrove()), seed:rGrove(), crown, rank, tint:[.89,.92,.95] });
       }
       farPads.push({ pos:tip.toArray(), scale:h*.46, seed:rGrove(), crown, rank, tint:[.98,1,.94] });
     }
   }
   if (farPads.length) {
-    const forest = canopy(farPads, true, true);
+    const forest = canopy(farPads, PINE, true);
     forest.name = 'Cape groves';
     group.add(forest);
   }
@@ -533,9 +541,9 @@ export function createFoliage({ lowPower = false } = {}) {
     vertexShader: barkVert,
     fragmentShader: barkFrag,
   });
-  const pineTrunksMesh = new THREE.Mesh(mergeGeos(pineWoodGeos), pineBarkMat);
+  const pineTrunksMesh = new THREE.Mesh(mergeGeos(allPineWood), pineBarkMat);
   group.add(pineTrunksMesh);
-  group.add(canopy(pinePads, true, lowPower));
+  group.add(canopy(allPinePads, PINE, lowPower));
 
   // =========================================================================
   // 2. GRAND GARDEN TREE & INTERACTIVE WOODEN SWING
@@ -622,7 +630,7 @@ export function createFoliage({ lowPower = false } = {}) {
         seed: rTree(),
         variant: Math.floor(rTree() * 2),
         crown: gardenCrownSpec,
-        tint: [g, g * 1.02, g * 0.94],
+        tint: [g, g * (0.86 + 0.16 * rTree()), g * (0.93 + 0.08 * rTree())],
       });
     }
   }
@@ -865,6 +873,8 @@ export function createFoliage({ lowPower = false } = {}) {
         const center = new THREE.Vector3(bx, by + rad * 0.49, bz);
         gardenWoodGeos.push(taperedTube(new THREE.CatmullRomCurve3([base, center]), 2, .09, .055, 5, 0, .52));
         const shrubCrown = [center.x, center.y, center.z, rad * 1.15];
+        // One bush in three is a hydrangea, blue on this acid, salty ground.
+        const ajisai = rPath() < 0.36;
         const tufts = 7 + Math.floor(rPath() * 5);
         for (let k = 0; k < tufts; k++) {
           const v = new THREE.Vector3(rPath() - 0.5, (rPath() - 0.25) * 0.7, rPath() - 0.5).normalize().multiplyScalar(Math.cbrt(rPath()) * rad);
@@ -876,6 +886,7 @@ export function createFoliage({ lowPower = false } = {}) {
             scale: 1.18 + rPath() * 0.67,
             seed: rPath(),
             variant: 2,
+            cell: ajisai ? AJISAI : LEAF,
             crown: shrubCrown,
             tint: [g * 0.92, g, g * 0.9],
           });
@@ -923,8 +934,8 @@ export function createFoliage({ lowPower = false } = {}) {
   }
 
   group.add(new THREE.Mesh(mergeGeos(gardenWoodGeos), oakBarkMat));
-  group.add(canopy(gardenLeaves, false, lowPower));
-  group.add(canopy(bushLeaves, false, lowPower));
+  group.add(canopy(gardenLeaves, SAKURA, lowPower));
+  group.add(canopy(bushLeaves, LEAF, lowPower));
 
   if (poleWoodGeos.length) {
     const poleMat = new THREE.ShaderMaterial({
@@ -1113,6 +1124,11 @@ export function createFoliage({ lowPower = false } = {}) {
 
   const flowers = meadow(flowerList, lowPower);
   group.add(flowers);
+  onLayers(group, SHADOW, MIRROR);
+  // Blades and petals are too fine for either view; the swell hides them.
+  for (const m of [grassMesh, ...flowers.children]) { m.layers.disable(SHADOW); m.layers.disable(MIRROR); }
+  const field = createGrassField({ lowPower });
+  group.add(field.group);
 
   // A lone, fully modelled silhouette for Gunjō.
   const figMesh = memoryFigure(mergeGeos);
@@ -1140,7 +1156,9 @@ export function createFoliage({ lowPower = false } = {}) {
       swingState.vel += impulse;
       swingState.vel = clamp(swingState.vel, -1.6, 1.6);
     },
+    field,
     update(dt, mood, elapsed, cameraPos, isExplore) {
+      if (cameraPos) field.update(cameraPos);
       if (cameraPos) {
         for (const patch of flowers.children) {
           patch.visible = patch.boundingSphere.distanceToPoint(cameraPos) < (lowPower ? 68 : 104);

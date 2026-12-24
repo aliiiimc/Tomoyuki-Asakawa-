@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { U } from '../engine/uniforms.js';
-import { NOISE, COMMON_UNIFORMS, SKY, FOG, PAINTERLY_LIGHT } from '../gl/chunks.js';
+import { NOISE, COMMON_UNIFORMS, SKY, FOG, PAINTERLY_LIGHT, WIND } from '../gl/chunks.js';
+import { createFoliageAtlas } from './textures.js';
 import { LANTERN_POSITIONS } from './terrain.js';
 
 // The camera can be *under* the garden tree, halfway up the hill or directly
@@ -17,90 +18,172 @@ function shape(points, indices) {
 }
 
 // Pines form low, wind-pruned fans. The garden tree has deep, lobed crowns.
-// Each volume is closed; the folded tips emerge from just inside its rim.
-function branchTip(pine, lowPower) {
-  const sides = lowPower ? 8 : 11;
-  const points = [], indices = [], spurs = [];
-  const ring = (a, r, y) => [Math.cos(a) * r, y, Math.sin(a) * r * (pine ? 0.74 : 0.9)];
-  const height = pine ? 0.41 : 1;
-  points.push(0, -0.32 * height, 0, -0.06, 0.47 * height, 0.05);
+// Each volume is a small, dark, closed heart (so the sky never shows through
+// the middle of a bough) wrapped in cut-out sprays that make its real outline.
+function spray(pine, lowPower) {
+  const sides = lowPower ? 6 : 8;
+  const points = [], normals = [], uvs = [], indices = [];
+  const flat = pine ? 0.25 : 0.86;
+  const push = (x, y, z, n, u = -1, v = -1) => {
+    points.push(x, y, z);
+    normals.push(n.x, n.y, n.z);
+    uvs.push(u, v);
+    return points.length / 3 - 1;
+  };
+  const n = new THREE.Vector3();
+  const heart = pine ? 0.21 : 0.29;
+  const low = push(0, -heart * flat * (pine ? 0.35 : 1), 0, n.set(0, -1, 0)), high = push(0, heart * flat, 0, n.set(0, 1, 0));
+  const first = high + 1;
   for (let i = 0; i < sides; i++) {
-    const a = TAU * i / sides;
-    const r = 0.44 + 0.062 * Math.sin(3 * a) + 0.036 * Math.cos(5 * a);
-    points.push(...ring(a, r, height * (0.05 * Math.sin(4 * a) - 0.08)));
-    points.push(...ring(a + 0.16, r * 0.8, height * (0.25 + 0.067 * Math.cos(4 * a))));
-    const u = 2 + i * 2, v = 2 + ((i + 1) % sides) * 2;
-    indices.push(0, u, v, u, u + 1, v, v, u + 1, v + 1, 1, v + 1, u + 1);
-    if (pine && (!lowPower || i % 2 === 0)) {
-      // Ring vertices are contiguous. Append the folded tips only after both
-      // rings so that core indices never point to a spur on the preceding lobe.
-      const k = 2 + 2 * sides + spurs.length / 3;
-      spurs.push(...ring(a - 0.20, r * 0.65, 0), ...ring(a + 0.18, r * 0.65, 0),
-        ...ring(a, r * 0.76, height * 0.23), ...ring(a + 0.06, r * 1.27, height * (0.10 + 0.24 * Math.sin(7 * a))));
-      indices.push(k, k + 2, k + 3, k + 3, k + 2, k + 1, k, k + 3, k + 1, k, k + 1, k + 2);
-    }
+    const a = TAU * i / sides, r = heart * (1.05 + 0.14 * Math.sin(3 * a));
+    push(Math.cos(a) * r, 0, Math.sin(a) * r, n.set(Math.cos(a), 0.15, Math.sin(a)).normalize());
+    const u = first + i, v = first + (i + 1) % sides;
+    indices.push(low, u, v, high, v, u);
   }
-  return shape(points.concat(spurs), indices);
+  // Fibonacci directions; the underside of a pine fan stays bare.
+  const count = lowPower ? 9 : pine ? 16 : 17;
+  const right = new THREE.Vector3(), up = new THREE.Vector3(), c = new THREE.Vector3(), q = new THREE.Vector3();
+  for (let i = 0; i < count; i++) {
+    const y = pine ? 0.92 - 1.42 * (i + 0.5) / count : 1 - 1.72 * (i + 0.5) / count;
+    const a = i * 2.39996 + 0.4, ring = Math.sqrt(Math.max(0, 1 - y * y));
+    n.set(Math.cos(a) * ring, y, Math.sin(a) * ring);
+    c.set(n.x * 0.40, n.y * 0.40 * flat, n.z * 0.40);
+    // Tilt every spray differently, or they line up like the scales of a cone.
+    q.set(n.x + 0.62 * Math.sin(i * 7.1), n.y + (pine ? 1.75 : 0.25), n.z + 0.62 * Math.cos(i * 4.3)).normalize();
+    right.set(Math.cos(i * 5.3), 0.3 * Math.sin(i * 3.1), Math.sin(i * 5.3)).cross(q).normalize();
+    up.crossVectors(q, right);
+    const s = (pine ? 0.40 : 0.40) * (0.86 + 0.28 * Math.abs(Math.sin(i * 12.9)));
+    const k = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, z]) => push(
+      c.x + s * (right.x * x + up.x * z), c.y + s * (right.y * x + up.y * z), c.z + s * (right.z * x + up.z * z),
+      n, (x + 1) / 2, (z + 1) / 2));
+    indices.push(k[0], k[1], k[2], k[0], k[2], k[3]);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.setIndex(indices);
+  return g;
 }
 
-export function canopy(items, pine, lowPower) {
-  const g = branchTip(pine, lowPower);
+export const PINE = 0, SAKURA = 1, LEAF = 2, AJISAI = 3, MOMIJI = 4, ICHO = 5, TSUBAKI = 6, UME = 7;
+let atlas;
+
+const cutout = /* glsl */ `
+uniform sampler2D uAtlas;
+varying vec2 vSpray;
+varying float vCell;
+vec4 sprayAt(){
+  // Half a texel of margin at the coarsest useful mip keeps the cells apart.
+  vec2 cell = vec2(mod(vCell + 0.01, 4.0), floor(vCell * 0.25 + 0.01));
+  return texture2D(uAtlas, (floor(cell) + clamp(vSpray, 0.012, 0.988)) * vec2(0.25, 0.5), -0.1);
+}
+`;
+
+export function canopy(items, kind, lowPower) {
+  const pine = kind === PINE;
+  const g = spray(pine, lowPower);
+  atlas ??= createFoliageAtlas();
   const material = new THREE.ShaderMaterial({
-    uniforms: { ...U, uConifer: { value: Number(pine) } },
+    uniforms: { ...U, uConifer: { value: Number(pine) }, uAtlas: { value: atlas } },
+    side: THREE.DoubleSide,
+    alphaToCoverage: true,
     vertexShader: `
-      ${COMMON_UNIFORMS}
+      ${COMMON_UNIFORMS}${NOISE}${WIND}
       uniform float uPines;
       attribute vec4 aCrown;
-      attribute vec2 aBud;
+      attribute vec3 aBud;
       varying vec3 vWorld, vNormal, vTint;
-      varying float vLight;
+      varying vec2 vSpray;
+      varying float vLight, vCell;
       void main(){
         if (aBud.x > uPines) { gl_Position = vec4(2., 2., 2., 1.); return; }
         vec3 p = (instanceMatrix * vec4(position, 1.)).xyz;
         vec3 center = instanceMatrix[3].xyz;
-        float gust = sin(1.45*uTime + center.x*0.19 + center.z*0.15);
-        p.x += uWind*(0.095*gust + 0.064*sin(uTime*2.4 + aBud.y*13.)*(0.5 + position.y));
+        // The bough answers the gust slowly, the sprays on it shiver.
+        vec2 w = windAt(center.xz);
+        float reach = clamp(length(center - aCrown.xyz) / aCrown.w, 0., 1.3);
+        float slow = sin(uTime*.92 + center.x*.17 + center.z*.13 + aBud.y*1.7);
+        p.x += reach * (.10 + .30*w.x) * (.55 + .45*slow) * (uWind*.8 + .22);
+        p.y -= reach * .11 * w.x * (.6 + .4*slow);
+        vec3 tremble = vec3(sin(uTime*3.1 + aBud.y*40. + position.x*7.), cos(uTime*2.7 + aBud.y*23. + position.z*6.), sin(uTime*3.7 + position.y*9. + aBud.y*11.));
+        p += tremble * length(position) * (.012 + .055*w.x);
         vec3 radial = (p - aCrown.xyz) / aCrown.w;
-        vNormal = normalize(mat3(instanceMatrix)*normal + radial*0.58 + vec3(0.,0.19,0.));
-        vLight = 0.46 + 0.54*smoothstep(-0.14,1.0,length(radial)*0.68 + radial.y*0.34 + position.y*0.46);
+        vNormal = normalize(mat3(instanceMatrix)*normal*.8 + radial*.72 + vec3(0.,.19,0.));
+        vLight = .34 + .66*smoothstep(-.20,1.05,length(radial)*.62 + radial.y*.36 + position.y*.62);
         vWorld = p;
         vTint = instanceColor;
+        vSpray = uv;
+        vCell = aBud.z;
         gl_Position = projectionMatrix * viewMatrix * vec4(p,1.);
       }`,
     fragmentShader: `
-      ${light}
+      #define SHADOW_TAPS 5
+      ${light}${cutout}
       uniform float uConifer;
       varying vec3 vWorld, vNormal, vTint;
       varying float vLight;
       void main(){
         vec3 n = normalize(vNormal);
-        vec3 albedo = mix(vec3(.15,.30,.095),vec3(.054,.157,.103),uConifer)*vTint;
-        float fleck = vnoise(vWorld.xz*9. + vWorld.y*4.);
-        albedo *= (0.78 + 0.42*fleck) * (0.62 + vLight * 0.48);
-        albedo = mix(albedo, vec3(.82,.87,.93), uSnow*smoothstep(.32,.86,n.y+fleck*.19)*.86);
-        vec3 col = painterlyLight(albedo,n,normalize(cameraPosition-vWorld),.85,.54-uConifer*.33,vLight);
-        col = mix(col,uLand*.75,uConifer*smoothstep(24.,90.,distance(cameraPosition,vWorld))*.48);
-        gl_FragColor = vec4(applyFog(col,vWorld),1.);
+        vec3 V = normalize(cameraPosition-vWorld);
+        float a = 1.;
+        vec3 albedo;
+        float blossom = step(.5, vCell) * step(vCell, 1.5) + step(6.5, vCell);
+        float thin = 1.;
+        // (Hearts are at -1. Multisampling may step a hair outside a card, below 0.)
+        if (vSpray.x < -.5) {
+          // Whatever shows between two sprays is more of the same, in the shade.
+          albedo = (vCell > 6.5 ? vec3(.40,.34,.33) : vCell > 5.5 ? vec3(.030,.075,.032) : vCell > 4.5 ? vec3(.52,.33,.045) : vCell > 3.5 ? vec3(.34,.050,.026) : mix(vec3(.085,.150,.062), vec3(.66,.36,.44), blossom)) * vTint;
+          if (vCell > .5) {
+            // The same leaves, laid flat on the heart, so that no gap shows a ball.
+            vec3 g = abs(n);
+            vec2 q = g.y > max(g.x, g.z) ? vWorld.xz : g.x > g.z ? vWorld.zy : vWorld.xy;
+            vec2 cell = vec2(mod(vCell + .01, 4.), floor(vCell*.25 + .01));
+            vec4 tex = textureLod(uAtlas, (cell + .25 + abs(fract(q*.62) - .5))*vec2(.25,.5), max(0., log2(distance(cameraPosition, vWorld)*.42)));
+            albedo = mix(albedo, tex.rgb*vTint*.66, smoothstep(.2,.7,tex.a));
+          }
+          n = normalize(n + vec3(0.,1.1,0.));
+          thin = .35;
+        } else {
+          vec4 tex = sprayAt();
+          // Sprays seen edge-on are the giveaway of a billboard: thin them out.
+          vec3 plane = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+          a = tex.a * smoothstep(.04, .34, abs(dot(plane, V)));
+          // (An unbounded derivative would draw a dotted ghost along their edge.)
+          a = clamp((a - .48) / clamp(fwidth(a), .06, .6) + .5, 0., 1.);
+          if (a < .3) discard;
+          albedo = tex.rgb * vTint;
+        }
+        // Kuromatsu: a deep blue-green that only turns to moss where light lands.
+        albedo = mix(albedo, albedo * mix(vec3(.40,.50,.52), vec3(.78,.76,.62), vLight*vLight), uConifer);
+        albedo *= .52 + .56*vLight;
+        albedo = mix(albedo, vec3(.82,.87,.93), uSnow*smoothstep(.22,.80,n.y)*(1. - .55*blossom)*.90*smoothstep(.35,.8,thin));
+        vec3 col = painterlyLight(albedo,n,V,.85,thin*mix(.70 + .25*blossom,.42,uConifer),vLight);
+        // From the sea the hill must stay what it is on the cover: a silhouette.
+        col = mix(col,uLand*.75,uConifer*smoothstep(30.,120.,distance(cameraPosition,vWorld))*.30*(1. - .7*uSun));
+        gl_FragColor = vec4(applyFog(col,vWorld),a);
       }`,
   });
+  material.userData.shadowFragment = `${cutout}
+    void main(){ if (vSpray.x > -.5 && sprayAt().a < .5) discard; gl_FragColor = vec4(1.); }`;
   const mesh = new THREE.InstancedMesh(g, material, items.length);
   const crown = [], bud = [];
-  const m = new THREE.Matrix4(), color = new THREE.Color();
+  const m = new THREE.Matrix4(), color = new THREE.Color(), size = new THREE.Vector3();
   for (const [i, it] of items.entries()) {
     const width = it.variant === 1 ? .84 : 1;
-    const height = it.variant === 2 ? .79 : 1;
-    m.makeRotationY(TAU * it.seed).scale(new THREE.Vector3(it.scale, it.scale * height, it.scale * width));
+    const height = (it.variant === 2 ? .79 : 1) * (1 - .5 * (it.flat ?? 0));
+    m.makeRotationY(TAU * it.seed).scale(size.set(it.scale, it.scale * height, it.scale * width));
     m.setPosition(...it.pos);
     mesh.setMatrixAt(i, m);
     mesh.setColorAt(i, color.fromArray(it.tint));
     crown.push(...it.crown);
-    bud.push(it.rank ?? 0, it.seed);
+    bud.push(it.rank ?? 0, it.seed, it.cell ?? kind);
   }
   g.setAttribute('aCrown', new THREE.InstancedBufferAttribute(new Float32Array(crown), 4));
-  g.setAttribute('aBud', new THREE.InstancedBufferAttribute(new Float32Array(bud), 2));
+  g.setAttribute('aBud', new THREE.InstancedBufferAttribute(new Float32Array(bud), 3));
   mesh.computeBoundingSphere();
-  mesh.boundingSphere.radius += 0.4;
-  mesh.name = pine ? 'Kuromatsu · fans' : items[0]?.variant === 2 ? 'Michi · shrubs' : 'Garden · leaf clusters';
+  mesh.boundingSphere.radius += 0.8;
+  mesh.name = ['Kuromatsu · fans', 'Garden · cherry blossom', 'Michi · shrubs', 'Michi · hydrangeas', 'Water garden · maples', 'Water garden · ginkgo', 'Water garden · camellias', 'Water garden · white plum'][kind];
   return mesh;
 }
 
@@ -172,16 +255,17 @@ export function meadow(samples, lowPower) {
     uniforms: { ...U },
     side: THREE.DoubleSide,
     vertexShader: `
-      ${COMMON_UNIFORMS}
+      ${COMMON_UNIFORMS}${NOISE}${WIND}
       attribute float aPart;
       varying vec3 vWorld, vNormal, vTint;
       varying float vHeight, vWarm;
       void main(){
         vec3 p = (instanceMatrix * vec4(position,1.)).xyz;
         vec3 root = instanceMatrix[3].xyz;
-        float phase = uTime*(1.43+0.55*instanceColor.g) + root.x*.13 + root.z*.11;
-        float swing = (.035 + .16*uWind)*sin(phase)*position.y*position.y;
-        p.xz += vec2(swing,swing*.38);
+        vec2 w = windAt(root.xz);
+        float swing = (.42*w.x + .055*w.y*(.5 + instanceColor.g))*position.y*position.y;
+        p.xz += vec2(swing,swing*.42);
+        p.y -= swing*swing*.35;
         vHeight = position.y;
         vWorld = p;
         vNormal = normalize(mat3(instanceMatrix)*normal);

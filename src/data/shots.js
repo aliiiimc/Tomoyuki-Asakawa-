@@ -3,6 +3,7 @@ import {
   beachEye, shoreZ, pineBase, crest, terrainHeight,
   GARDEN_POS, GARDEN_Y, HOUSE_POS, HOUSE_FLOOR_Y, PATH_SAMPLES,
 } from '../world/terrain.js';
+import { WATER_SHOTS } from './waterShots.js';
 
 // Unified camera vocabulary across the single coastal island:
 // Open sea lies toward -z; the iconic pine hill rises on the right; the sandy bay curves
@@ -88,7 +89,7 @@ export const SHOTS = {
 
   // --- Unified Memory Garden shots (with real sea beyond!)
   'garden:wide': { pos: gAt(26, 22, 2.6), target: [GARDEN_POS.x, GARDEN_Y + 5, GARDEN_POS.z], fov: 44, to: { pos: gAt(18, 15, 2.2) } },
-  'garden:flowers': { pos: gAt(10, 12, 0.55), target: gAt(-2, -16, 0.9), fov: 34, to: { pos: gAt(7, 9, 0.55) } },
+  'garden:flowers': { pos: gAt(10, 12, 0.95), target: gAt(-2, -16, 1.0), fov: 34, to: { pos: gAt(7, 9, 0.95) } },
   'garden:swing': { pos: [SW[0] + 6.5, SW[1] + 0.5, SW[2] + 7.5], target: [SW[0] - 0.5, SW[1] + 0.6, SW[2] - 1.0], fov: 40, to: { pos: [SW[0] + 4.8, SW[1] + 0.4, SW[2] + 6.2] } },
   'garden:canopy': { pos: [GARDEN_POS.x + 5.5, GARDEN_Y + 1.6, GARDEN_POS.z + 5.5], target: [GARDEN_POS.x + 1.5, GARDEN_Y + 11, GARDEN_POS.z - 2], fov: 58, roll: 0, to: { pos: [GARDEN_POS.x + 6, GARDEN_Y + 1.6, GARDEN_POS.z + 4.5], roll: 12 } },
   'garden:run': { pos: gAt(20, 32, 1.2), target: [GARDEN_POS.x, GARDEN_Y + 4.5, GARDEN_POS.z], fov: 46, to: { pos: gAt(10, 10, 1.3) } },
@@ -109,6 +110,8 @@ export const SHOTS = {
   'room:floor': { pos: hW(-1.25, 0.35, 1.55), target: hW(0.4, 0.05, -1.2), fov: 52, roll: 3, to: { pos: hW(-0.95, 0.32, 1.15) } },
   'room:curtain': { pos: hW(1.9, 1.72, -1.8), target: hW(1.45, 1.58, -3.35), fov: 42, roll: 3, to: { pos: hW(1.8, 1.68, -2.1), roll: -2 } },
 };
+
+Object.assign(SHOTS, WATER_SHOTS);
 
 // All shots now live in the single unified coastal world!
 export function worldOf() {

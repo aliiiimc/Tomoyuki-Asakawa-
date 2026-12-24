@@ -49,6 +49,15 @@ export function createTerrainDetailTexture() {
   }
 
   const tau = Math.PI * 2;
+  // Tileable value noise. The rock needs it: sines, however warped, end up in a grid.
+  const lattice = Float32Array.from({ length: 64 * 64 }, r);
+  const vn = (u, v, f, o) => {
+    const x = u * f, y = v * f, i = Math.floor(x), j = Math.floor(y), s = x - i, t = y - j;
+    const a = s * s * (3 - 2 * s), b = t * t * (3 - 2 * t), m = (n) => ((n % f) + f) % f;
+    const at = (p, q) => lattice[((m(p) + o * 7) & 63) + 64 * ((m(q) + o * 13) & 63)];
+    return (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b;
+  };
+  const ridge = (n, w) => Math.min(1, Math.abs(n - 0.5) / w);
   const pnoise = (u, v, fx, fy, ph) => Math.sin(u * fx * tau + ph) * Math.cos(v * fy * tau - ph * 0.7);
 
   for (let y = 0; y < S; y++) {
@@ -64,13 +73,15 @@ export function createTerrainDetailTexture() {
       let sand = rip * 0.78 + Math.abs(grain) * 0.22;
 
       // G: Stratified rock cracks & angular facets
-      const s1 = pnoise(u, v, 4, 9, 0.4) * 0.5 + pnoise(u, v, 8, 19, 1.9) * 0.3 + pnoise(u, v, 17, 31, 3.2) * 0.2;
-      const crack1 = Math.abs(Math.sin((v * 7 + u * 2 + s1 * 0.38) * Math.PI));
-      const crack2 = Math.abs(Math.sin((u * 5 - v * 3 + s1 * 0.45) * Math.PI));
-      const rock = Math.pow(Math.min(1, crack1 * 1.25), 0.45) * Math.pow(Math.min(1, crack2 * 1.35), 0.35) * (0.78 + 0.22 * Math.abs(grain));
+      const wu = u + 0.10 * (vn(u, v, 4, 1) - 0.5) + 0.035 * (vn(u, v, 11, 2) - 0.5), wv = v + 0.10 * (vn(u, v, 4, 3) - 0.5) + 0.035 * (vn(u, v, 11, 4) - 0.5);
+      const mass = 0.34 * vn(wu, wv, 5, 5) + 0.25 * vn(wu, wv, 12, 6) + 0.22 * vn(wu, wv, 27, 7) + 0.19 * vn(u, v, 60, 8);
+      // Cracks open and close again: one that went all the way round would read as a drawing.
+      const run1 = Math.min(1, Math.max(0, vn(u, v, 7, 12) * 3.2 - 0.85)), run2 = Math.min(1, Math.max(0, vn(u, v, 10, 13) * 3.2 - 0.95));
+      const crack1 = 1 - run1 * (1 - ridge(vn(wu, wv, 6, 9), 0.055 + 0.05 * vn(u, v, 9, 10))), crack2 = 1 - run2 * (1 - ridge(vn(wu, wv, 13, 11), 0.05));
+      const rock = Math.max(0, Math.min(1, 0.36 + 0.72 * (mass - 0.18))) * (0.52 + 0.48 * Math.sqrt(crack1)) * (0.80 + 0.20 * Math.sqrt(crack2));
 
       // B: Botanical meadow clover/moss clusters
-      const m1 = 0.5 + 0.28 * pnoise(u, v, 5, 5, 0.7) + 0.18 * pnoise(u, v, 13, 11, 2.1) + 0.12 * pnoise(u, v, 29, 27, 4.3);
+      const m1 = 0.5 + 0.55 * (vn(wu, wv, 6, 14) - 0.5) + 0.36 * (vn(wu, wv, 14, 15) - 0.5) + 0.26 * (vn(u, v, 31, 16) - 0.5) + 0.16 * (vn(u, v, 63, 17) - 0.5);
       const moss = Math.max(0, Math.min(1, m1 * 0.85 + Math.abs(grain) * 0.15));
 
       // A: Cobble / gravel / stepping stone height
@@ -359,4 +370,300 @@ export function createNocturnePrintTexture() {
   ctx.fillRect(W - mx - 18, H - my + 10, 12, 12);
 
   return finalize(cv, { srgb: true, repeat: false, aniso: 4 });
+}
+
+// Eight kinds of foliage on one sheet, seen as small sprays that the canopies
+// turn in every direction: 0 pine needles, 1 cherry blossom, 2 broad leaves,
+// 3 hydrangea, 4 maple, 5 ginkgo, 6 camellia, 7 white plum. Colours are bled under the transparent texels
+// so that the mip chain never draws a dark outline.
+export function createFoliageAtlas() {
+  const S = 512;
+  const cv = document.createElement('canvas');
+  cv.width = S * 4;
+  cv.height = S * 2;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  const r = rng(77);
+  const tau = Math.PI * 2;
+  const rand = (a, b) => a + (b - a) * r();
+  const inCell = (i, draw) => {
+    ctx.save();
+    ctx.translate((i % 4) * S, Math.floor(i / 4) * S);
+    ctx.beginPath();
+    ctx.rect(0, 0, S, S);
+    ctx.clip();
+    draw();
+    ctx.restore();
+  };
+
+  inCell(0, () => {
+    // Fascicles radiating from short twigs, darker underneath.
+    for (let layer = 0; layer < 3; layer++) {
+      for (let k = 0; k < 15; k++) {
+        const a = rand(0, tau), d = Math.sqrt(r()) * 142;
+        const x = 256 + Math.cos(a) * d, y = 256 + Math.sin(a) * d;
+        const n = 34, lit = 0.42 + layer * 0.24 + rand(-0.08, 0.1);
+        for (let i = 0; i < n; i++) {
+          const b = tau * i / n + rand(-0.12, 0.12), l = rand(58, 98);
+          ctx.strokeStyle = `rgb(${88 * lit + 18},${150 * lit + 24},${92 * lit + 16})`;
+          ctx.lineWidth = rand(2.4, 4.2);
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.quadraticCurveTo(x + Math.cos(b) * l * 0.55, y + Math.sin(b) * l * 0.55 - 5, x + Math.cos(b + 0.10) * l, y + Math.sin(b + 0.10) * l);
+          ctx.stroke();
+        }
+      }
+    }
+  });
+
+  const blossom = (x, y, size, turn, tone, squash) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(turn);
+    ctx.scale(1, squash);
+    for (let i = 0; i < 5; i++) {
+      ctx.save();
+      ctx.rotate(tau * i / 5);
+      const g = ctx.createLinearGradient(0, 0, 0, -size);
+      g.addColorStop(0, `rgb(${232 * tone},${140 * tone},${166 * tone})`);
+      g.addColorStop(0.42, `rgb(${250 * tone},${198 * tone},${212 * tone})`);
+      g.addColorStop(1, `rgb(${255 * tone},${231 * tone},${236 * tone})`);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.bezierCurveTo(-size * 0.62, -size * 0.35, -size * 0.48, -size * 1.02, -size * 0.10, -size);
+      ctx.lineTo(0, -size * 0.86);
+      ctx.lineTo(size * 0.10, -size);
+      ctx.bezierCurveTo(size * 0.48, -size * 1.02, size * 0.62, -size * 0.35, 0, 0);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.fillStyle = `rgb(${222 * tone},${112 * tone},${142 * tone})`;
+    ctx.beginPath();
+    ctx.arc(0, 0, size * 0.15, 0, tau);
+    ctx.fill();
+    ctx.fillStyle = `rgb(${255 * tone},${222 * tone},${132 * tone})`;
+    for (let i = 0; i < 7; i++) {
+      const a = tau * i / 7;
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * size * 0.32, Math.sin(a) * size * 0.32, size * 0.045, 0, tau);
+      ctx.fill();
+    }
+    ctx.restore();
+  };
+  inCell(1, () => {
+    for (let i = 0; i < 175; i++) {
+      const a = rand(0, tau), d = Math.sqrt(r()) * 202;
+      blossom(256 + Math.cos(a) * d, 256 + Math.sin(a) * d, rand(21, 35), rand(0, tau), 0.66 + 0.34 * Math.min(1, i / 120), rand(0.55, 1));
+    }
+  });
+
+  const leaf = (x, y, l, w, turn, c) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(turn);
+    ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(-w, -l * 0.3, -w * 0.8, -l * 0.8, 0, -l);
+    ctx.bezierCurveTo(w * 0.8, -l * 0.8, w, -l * 0.3, 0, 0);
+    ctx.fill();
+    ctx.strokeStyle = `rgb(${c[0] * 1.3 + 10},${c[1] * 1.2 + 10},${c[2] * 1.2 + 8})`;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, -l * 0.92);
+    ctx.stroke();
+    ctx.restore();
+  };
+  const leaves = (count, reach) => {
+    for (let i = 0; i < count; i++) {
+      const a = rand(0, tau), d = Math.sqrt(r()) * reach;
+      const lit = 0.50 + 0.50 * i / count + rand(-0.08, 0.06);
+      leaf(256 + Math.cos(a) * d, 256 + Math.sin(a) * d, rand(58, 96), rand(17, 28), a + Math.PI / 2 + rand(-0.8, 0.8),
+        [rand(74, 112) * lit, rand(136, 168) * lit, rand(48, 72) * lit]);
+    }
+  };
+  inCell(2, () => leaves(125, 150));
+  inCell(3, () => {
+    leaves(46, 150);
+    for (const [x, y, R, hue] of [[178, 184, 92, 0], [336, 214, 100, 1], [236, 344, 96, 2]]) {
+      for (let i = 0; i < 95; i++) {
+        const a = rand(0, tau), d = Math.sqrt(r()) * R;
+        const lit = 0.60 + 0.40 * (i / 95) - 0.12 * d / R;
+        const base = [[132, 156, 240], [170, 140, 232], [112, 178, 238]][hue].map((v) => (v + rand(-14, 22)) * lit);
+        ctx.fillStyle = `rgb(${base[0]},${base[1]},${base[2]})`;
+        const px = x + Math.cos(a) * d, py = y + Math.sin(a) * d, s = rand(8, 12), t = rand(0, tau);
+        for (let k = 0; k < 4; k++) {
+          ctx.beginPath();
+          ctx.arc(px + Math.cos(t + k * tau / 4) * s * 0.72, py + Math.sin(t + k * tau / 4) * s * 0.72, s * 0.72, 0, tau);
+          ctx.fill();
+        }
+        ctx.fillStyle = `rgb(${236 * lit},${238 * lit},${210 * lit})`;
+        ctx.beginPath();
+        ctx.arc(px, py, 2.6, 0, tau);
+        ctx.fill();
+      }
+    }
+  });
+
+  // Momiji: seven narrow, toothed fingers on a hand no wider than a coin.
+  const momiji = (x, y, size, turn, c) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(turn);
+    ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
+    ctx.beginPath();
+    for (let i = 0; i < 7; i++) {
+      const a = (i - 3) * 0.62, l = size * (1 - 0.055 * Math.abs(i - 3) ** 1.55), sx = Math.sin(a), sy = -Math.cos(a);
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(sx * l * 0.45 - sy * size * 0.17, sy * l * 0.45 + sx * size * 0.17, sx * l, sy * l);
+      ctx.quadraticCurveTo(sx * l * 0.45 + sy * size * 0.17, sy * l * 0.45 - sx * size * 0.17, 0, 0);
+    }
+    ctx.fill();
+    ctx.strokeStyle = `rgba(${c[0] * 0.55},${c[1] * 0.5},${c[2] * 0.5},.75)`;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (let i = 0; i < 7; i++) { const a = (i - 3) * 0.62; ctx.moveTo(0, 0); ctx.lineTo(Math.sin(a) * size * 0.8, -Math.cos(a) * size * 0.8); }
+    ctx.moveTo(0, 0); ctx.lineTo(2, size * 0.5);
+    ctx.stroke();
+    ctx.restore();
+  };
+  inCell(4, () => {
+    for (let i = 0; i < 175; i++) {
+      const a = rand(0, tau), d = Math.sqrt(r()) * 188, lit = 0.52 + 0.48 * i / 175, k = r();
+      momiji(256 + Math.cos(a) * d, 256 + Math.sin(a) * d, rand(30, 50), rand(0, tau), k < 0.66 ? [rand(196, 236) * lit, rand(34, 74) * lit, rand(26, 42) * lit] : [rand(232, 250) * lit, rand(96, 142) * lit, rand(30, 46) * lit]);
+    }
+  });
+  inCell(5, () => {
+    for (let i = 0; i < 165; i++) {
+      const a = rand(0, tau), d = Math.sqrt(r()) * 190, lit = 0.62 + 0.38 * i / 165, size = rand(26, 42);
+      ctx.save();
+      ctx.translate(256 + Math.cos(a) * d, 256 + Math.sin(a) * d);
+      ctx.rotate(rand(0, tau));
+      ctx.scale(1, rand(0.6, 1));
+      const g = ctx.createRadialGradient(0, 0, 2, 0, 0, size);
+      g.addColorStop(0, `rgb(${190 * lit},${168 * lit},${46 * lit})`);
+      g.addColorStop(1, `rgb(${252 * lit},${204 * lit},${52 * lit})`);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      for (let k = 0; k <= 16; k++) { const b = -2.55 + k / 16 * 1.96, l = size * (k === 8 ? 0.66 : 0.95 + 0.06 * Math.sin(k * 2.7)); ctx.lineTo(Math.cos(b) * l, Math.sin(b) * l); }
+      ctx.fill();
+      ctx.strokeStyle = `rgba(${150 * lit},${120 * lit},${30 * lit},.6)`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let k = 1; k < 8; k++) { const b = -2.55 + k / 8 * 1.96; ctx.moveTo(0, 0); ctx.lineTo(Math.cos(b) * size * 0.85, Math.sin(b) * size * 0.85); }
+      ctx.moveTo(0, 0); ctx.lineTo(2, size * 0.7);
+      ctx.stroke();
+      ctx.restore();
+    }
+  });
+  inCell(6, () => {
+    // Waxy leaves, and the red camellias of the cold months between them.
+    for (let i = 0; i < 135; i++) {
+      const a = rand(0, tau), d = Math.sqrt(r()) * 160, lit = 0.42 + 0.58 * i / 135 + rand(-0.06, 0.06);
+      leaf(256 + Math.cos(a) * d, 256 + Math.sin(a) * d, rand(50, 78), rand(17, 25), a + Math.PI / 2 + rand(-0.9, 0.9), [rand(34, 58) * lit, rand(92, 122) * lit, rand(44, 62) * lit]);
+    }
+    for (const [x, y, s] of [[170, 176, 44], [330, 236, 50], [226, 352, 42], [366, 372, 34], [128, 300, 30]]) {
+      for (let ring = 0; ring < 3; ring++) for (let i = 0; i < 6; i++) {
+        const a = tau * (i + ring * 0.5) / 6, d = s * (0.52 - ring * 0.18), k = 0.70 + ring * 0.16;
+        ctx.fillStyle = `rgb(${224 * k},${38 * k},${58 * k})`;
+        ctx.beginPath();
+        ctx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, s * (0.50 - ring * 0.10), 0, tau);
+        ctx.fill();
+      }
+      ctx.fillStyle = 'rgb(250,206,96)';
+      ctx.beginPath(); ctx.arc(x, y, s * 0.20, 0, tau); ctx.fill();
+    }
+  });
+  inCell(7, () => {
+    ctx.strokeStyle = 'rgb(66,46,44)';
+    ctx.lineWidth = 6;
+    for (let i = 0; i < 7; i++) { const a = rand(0, tau); ctx.beginPath(); ctx.moveTo(256, 256); ctx.lineTo(256 + Math.cos(a) * 205, 256 + Math.sin(a) * 205); ctx.stroke(); }
+    for (let i = 0; i < 105; i++) {
+      const a = rand(0, tau), d = Math.sqrt(r()) * 205, x = 256 + Math.cos(a) * d, y = 256 + Math.sin(a) * d, s = rand(9, 15), lit = 0.72 + 0.28 * i / 105, turn = rand(0, tau);
+      for (let k = 0; k < 5; k++) {
+        ctx.fillStyle = `rgb(${252 * lit},${244 * lit},${238 * lit})`;
+        ctx.beginPath(); ctx.arc(x + Math.cos(turn + k * tau / 5) * s * 0.75, y + Math.sin(turn + k * tau / 5) * s * 0.75, s * 0.68, 0, tau); ctx.fill();
+      }
+      ctx.fillStyle = `rgb(${236 * lit},${150 * lit},${150 * lit})`;
+      ctx.beginPath(); ctx.arc(x, y, s * 0.36, 0, tau); ctx.fill();
+    }
+  });
+
+  const img = ctx.getImageData(0, 0, 4 * S, 2 * S), px = img.data;
+  const under = [[52, 92, 56], [240, 190, 206], [70, 116, 46], [96, 122, 128], [190, 58, 34], [226, 180, 48], [40, 88, 46], [236, 224, 220]];
+  for (let y = 0, i = 0; y < 2 * S; y++) {
+    for (let x = 0; x < 4 * S; x++, i += 4) {
+      if (px[i + 3] > 24) continue;
+      const c = under[Math.floor(x / S) + (y >= S ? 4 : 0)];
+      px[i] = c[0]; px[i + 1] = c[1]; px[i + 2] = c[2];
+    }
+  }
+  const t = new THREE.DataTexture(new Uint8Array(px.buffer), 4 * S, 2 * S);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.anisotropy = 4;
+  t.needsUpdate = true;
+  return t;
+}
+
+// Hanging twigs, tiled along their length: weeping cherry on the left half,
+// willow on the right. The top row of texels meets the bottom one.
+export function createStrandTexture() {
+  const W = 256, H = 512, cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = H;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  const r = rng(909), rand = (a, b) => a + (b - a) * r(), tau = Math.PI * 2;
+  const wrapped = (y, draw) => { for (const d of [-H, 0, H]) if (y + d > -60 && y + d < H + 60) draw(y + d); };
+  ctx.save();
+  ctx.beginPath(); ctx.rect(0, 0, W / 2, H); ctx.clip();
+  ctx.fillStyle = 'rgb(84,58,50)';
+  ctx.fillRect(62, 0, 4, H);
+  for (let i = 0; i < 150; i++) {
+    const x = 64 + rand(-1, 1) * rand(6, 44), size = rand(8, 14), lit = 0.70 + 0.30 * i / 150, turn = rand(0, tau), squash = rand(0.6, 1), bud = r() < 0.22;
+    wrapped(rand(0, H), (y) => {
+      ctx.save(); ctx.translate(x, y); ctx.rotate(turn); ctx.scale(1, squash);
+      for (let k = 0; k < 5; k++) {
+        ctx.fillStyle = bud ? `rgb(${226 * lit},${112 * lit},${146 * lit})` : `rgb(${252 * lit},${(k % 2 ? 190 : 206) * lit},${(k % 2 ? 208 : 220) * lit})`;
+        ctx.beginPath(); ctx.ellipse(Math.cos(k * tau / 5) * size * 0.55, Math.sin(k * tau / 5) * size * 0.55, size * (bud ? 0.3 : 0.52), size * (bud ? 0.26 : 0.40), k * tau / 5, 0, tau); ctx.fill();
+      }
+      ctx.fillStyle = `rgb(${232 * lit},${142 * lit},${166 * lit})`;
+      ctx.beginPath(); ctx.arc(0, 0, size * 0.15, 0, tau); ctx.fill();
+      ctx.restore();
+    });
+  }
+  ctx.restore();
+  ctx.save();
+  ctx.beginPath(); ctx.rect(W / 2, 0, W / 2, H); ctx.clip();
+  ctx.fillStyle = 'rgb(120,120,58)';
+  ctx.fillRect(190, 0, 3, H);
+  for (let i = 0; i < 96; i++) {
+    const side = i % 2 ? 1 : -1, l = rand(42, 66), a = side * rand(0.30, 0.72), lit = 0.62 + 0.38 * r();
+    wrapped(rand(0, H), (y) => {
+      ctx.save(); ctx.translate(191, y); ctx.rotate(-a);
+      ctx.fillStyle = `rgb(${rand(120, 158) * lit},${rand(172, 200) * lit},${rand(64, 92) * lit})`;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(6, l * 0.35, 0, l); ctx.quadraticCurveTo(-6, l * 0.35, 0, 0); ctx.fill();
+      ctx.restore();
+    });
+  }
+  ctx.restore();
+  const img = ctx.getImageData(0, 0, W, H), px = img.data;
+  for (let i = 0; i < px.length; i += 4) {
+    if (px[i + 3] > 24) continue;
+    const c = (i / 4) % W < W / 2 ? [244, 188, 206] : [118, 158, 66];
+    px[i] = c[0]; px[i + 1] = c[1]; px[i + 2] = c[2];
+  }
+  const t = new THREE.DataTexture(new Uint8Array(px.buffer), W, H);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapT = THREE.RepeatWrapping;
+  t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.anisotropy = 4;
+  t.needsUpdate = true;
+  return t;
 }

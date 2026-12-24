@@ -71,23 +71,24 @@ void main(){
     outCol += (center - brushed) * 0.16;
   }
 
-  // Screen-space crepuscular god-rays streaming between 3D pine boughs & window mullions!
+  // Screen-space crepuscular rays between the boughs & window mullions. The
+  // start of each march is dithered: smooth shafts from few samples.
   if (uMoonScreen.z > 0.01){
-    vec2 delta = (uMoonScreen.xy - vUv) * 0.048;
-    vec2 suv = vUv;
+    vec2 toward = uMoonScreen.xy - vUv;
+    float reach = length(toward);
+    vec2 delta = toward / max(reach, 1e-4) * min(reach, 0.62) / 22.0;
+    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    vec2 suv = vUv + delta * jitter;
     float shaft = 0.0;
     float decay = 1.0;
-    for (int s = 0; s < 12; s++){
+    for (int s = 0; s < 22; s++){
       suv += delta;
-      vec2 clamped = clamp(suv, 0.002, 0.998);
-      vec3 samp = safe3(texture2D(tDiffuse, clamped).rgb);
-      float skyGlow = smoothstep(0.38, 1.05, luma(samp));
-      shaft += skyGlow * decay;
-      decay *= 0.89;
+      vec2 inside = step(vec2(0.0), suv) * step(suv, vec2(1.0));
+      vec3 samp = safe3(texture2D(tDiffuse, clamp(suv, 0.002, 0.998)).rgb);
+      shaft += smoothstep(0.95, 2.6, luma(samp)) * decay * inside.x * inside.y;
+      decay *= 0.93;
     }
-    vec2 rdv = vUv - uMoonScreen.xy;
-    float radialFade = exp(-sqrt(dot(rdv, rdv) + 1e-5) * 1.65);
-    outCol += uRayTint * (shaft / 12.0) * radialFade * uMoonScreen.z * 0.22;
+    outCol += uRayTint * (shaft / 22.0) * exp(-reach * 1.5) * uMoonScreen.z * 0.60;
   }
 
   gl_FragColor = vec4(clamp(outCol, 0.0, 12.0), 1.0);
@@ -195,8 +196,9 @@ void main(){
   col = aces(max(col, vec3(0.0)) * 1.05);
   col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));
   float l = dot(col, vec3(0.299, 0.587, 0.114));
-  col *= mix(vec3(0.87, 0.98, 0.99), vec3(1.01, 0.995, 0.97), smoothstep(0.0, 0.72, l));
-  col = mix(vec3(l), col, uSaturation);
+  // Split toning: ultramarine in the shadows, a breath of gold in the lights.
+  col *= mix(vec3(0.93, 0.985, 1.07), vec3(1.022, 1.0, 0.955), smoothstep(0.04, 0.70, l));
+  col = mix(vec3(l), col, uSaturation * (1.0 + 0.10 * (1.0 - l)));
   col = (col - 0.5) * uContrast + 0.5;
 
   float vig = smoothstep(0.98, 0.22, rc * (0.78 + uVignette * 0.55));
@@ -214,14 +216,23 @@ void main(){
 };
 
 export function createPost(renderer, scene, camera, { lowPower }) {
-  const composer = new EffectComposer(renderer);
+  // Multisampled, or every blade of grass and pine needle crawls.
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, {
+    type: THREE.HalfFloatType, samples: lowPower ? 0 : 4,
+  }));
+  // Only the first target holds geometry; the passes after it are flat quads.
+  composer.renderTarget1.samples = 0;
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
 
   const paint = new ShaderPass(PaintShader);
   composer.addPass(paint);
 
-  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.48, 0.56, 1.04);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.48, 0.72, 0.98);
+  // One pixel gone wrong anywhere must stay one pixel: a blur would spread it.
+  const sieve = bloom.materialHighPassFilter;
+  sieve.fragmentShader = sieve.fragmentShader.replace('vec4 texel = texture2D( tDiffuse, vUv );', `vec4 texel = texture2D( tDiffuse, vUv );
+      if (!(texel.r >= 0.0 && texel.g >= 0.0 && texel.b >= 0.0 && texel.r + texel.g + texel.b < 3000.0)) texel = vec4(0.0, 0.0, 0.0, 1.0);`);
   composer.addPass(bloom);
 
   const final = new ShaderPass(FinalShader);
@@ -279,5 +290,13 @@ export function createPost(renderer, scene, camera, { lowPower }) {
     f.uFlash.value = extra.flash || 0;
   }
 
-  return { composer, setSize, apply, render: () => composer.render() };
+  function render() {
+    // Passes swap buffers, and one of them is optional: always hand the
+    // multisampled target back to the scene.
+    composer.readBuffer = composer.renderTarget2;
+    composer.writeBuffer = composer.renderTarget1;
+    composer.render();
+  }
+
+  return { composer, setSize, apply, render };
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { batchAtelier, dressAtelier } from './atelier.js';
 import { U } from '../engine/uniforms.js';
+import { onLayers, SHADOW, MIRROR } from '../render/layers.js';
 import { NOISE, COMMON_UNIFORMS, SKY, FOG, PAINTERLY_LIGHT } from '../gl/chunks.js';
 import { HOUSE_POS, HOUSE_FLOOR_Y, terrainHeight } from './terrain.js';
 import {
@@ -800,6 +801,8 @@ export function createHouse(pixelRatio) {
     if (moved) pos.copy(tmpL).applyMatrix4(group.matrixWorld);
     return moved;
   }
+
+  onLayers(group, SHADOW, MIRROR);
 
   return {
     group,

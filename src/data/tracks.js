@@ -295,6 +295,7 @@ export const TRACKS = [
   },
   {
     n: 8,
+    titleFirst: true,
     start: 2280,
     kanji: 'ゆくえなき夜に',
     romaji: 'Yukue naki yoru ni',
@@ -330,17 +331,7 @@ export const TRACKS = [
   },
 ];
 
-TRACKS.forEach((t, i) => {
-  t.end = i < TRACKS.length - 1 ? TRACKS[i + 1].start : ALBUM_END;
-  t.duration = t.end - t.start;
-});
-
 export const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
-
-export function trackAt(t) {
-  for (let i = TRACKS.length - 1; i >= 0; i--) if (t >= TRACKS[i].start) return TRACKS[i];
-  return TRACKS[0];
-}
 
 export function fmtTime(s) {
   s = Math.max(0, Math.floor(s));

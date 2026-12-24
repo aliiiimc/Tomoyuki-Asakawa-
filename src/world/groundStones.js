@@ -3,7 +3,7 @@ import * as THREE from 'three';
 // One indexed batch for the hand-laid Michi stones and the beach shingle.
 // Their rims are sampled against the same triangles as the player. Only the
 // exposed bevel protrudes (a few centimetres), never a floating decal.
-export function createStoneGeometry(trails, ground, shoreZ, lowPower) {
+export function createStoneGeometry(trails, ground, shoreZ, lowPower, bare = () => false) {
   const positions = [], mineral = [], indices = [];
   let seed = 473;
   const rand = () => {
@@ -11,11 +11,33 @@ export function createStoneGeometry(trails, ground, shoreZ, lowPower) {
     return seed / 4294967296;
   };
 
-  function stone(x, z, angle, rx, rz, rise, paver) {
-    const first = positions.length / 3;
-    const sides = paver ? 7 : 5;
+  /** A flagstone: a worn, squarish outline and a back that domes a little. */
+  function flag(x, z, angle, rx, rz, rise) {
+    const first = positions.length / 3, faces = indices.length, sides = 14;
+    const cs = Math.cos(angle), sn = Math.sin(angle), tone = 0.28 + 0.14 * rand(), ochre = rand() - 0.5, a0 = rand() * 6.28, b0 = rand() * 6.28, tilt = 0.012 * (rand() - 0.5);
+    const vertex = (px, pz, dy, hue) => {
+      positions.push(px, ground(px, pz) + dy, pz);
+      mineral.push(tone * hue * (1 + ochre * 0.24), tone * hue * 0.96, tone * hue * (0.90 - ochre * 0.28));
+    };
+    vertex(x, z, rise, 1.05);
+    const rings = [[0.55, 0.985, 1.04], [0.86, 0.90, 0.98], [0.955, 0.56, 0.84], [1.0, -0.014 / rise, 0.52]];
+    for (let i = 0; i < sides; i++) {
+      const a = -(i + 0.25 * (rand() - 0.5)) * 2 * Math.PI / sides, c = Math.cos(a), s = Math.sin(a);
+      const out = (Math.abs(c) ** 3.4 + Math.abs(s) ** 3.4) ** (-1 / 3.4) * (0.90 + 0.050 * Math.sin(2 * a + a0) + 0.042 * Math.sin(3 * a + b0) + 0.025 * rand());
+      const u = c * rx * out, v = s * rz * out, dx = cs * u - sn * v, dz = sn * u + cs * v;
+      rings.forEach(([k, h, hue], q) => vertex(x + dx * k, z + dz * k, q === 3 ? -0.014 : rise * h + tilt * c * k + 0.003 * (rand() - 0.5), hue));
+      const p = first + 1 + 4 * i, n = first + 1 + 4 * ((i + 1) % sides);
+      indices.push(first, p, n);
+      for (let q = 0; q < 3; q++) indices.push(p + q, p + q + 1, n + q, n + q, p + q + 1, n + q + 1);
+    }
+    // Taken up again rather than never laid: the next ones keep their places.
+    if (bare(x, z)) { positions.length = mineral.length = first * 3; indices.length = faces; }
+  }
+
+  function shingle(x, z, angle, rx, rz, rise) {
+    const first = positions.length / 3, sides = 5;
     const cs = Math.cos(angle), sn = Math.sin(angle);
-    const tone = paver ? 0.28 + 0.14 * rand() : 0.13 + 0.23 * rand();
+    const tone = 0.13 + 0.23 * rand();
     const ochre = rand() - 0.5;
     function vertex(px, pz, dy, hue) {
       positions.push(px, ground(px, pz) + dy, pz);
@@ -28,7 +50,7 @@ export function createStoneGeometry(trails, ground, shoreZ, lowPower) {
       const u = Math.cos(a) * rx * (0.86 + 0.14 * rand());
       const v = Math.sin(a) * rz * (0.86 + 0.14 * rand());
       const dx = cs * u - sn * v, dz = sn * u + cs * v;
-      const bevel = paver ? 0.82 : 0.62;
+      const bevel = 0.62;
       vertex(x + dx * bevel, z + dz * bevel, rise * (0.66 + rand() * 0.25), 0.84 + rand() * 0.21);
       vertex(x + dx, z + dz, -0.014, 0.24);
       const a1 = first + 1 + 2 * i, a2 = first + 1 + 2 * ((i + 1) % sides);
@@ -53,8 +75,8 @@ export function createStoneGeometry(trails, ground, shoreZ, lowPower) {
           const px = x + (dx * next - dz * w) / length;
           const pz = z + (dz * next + dx * w) / length;
           const width = pair ? 0.4 : trail ? 0.38 : 0.70;
-          stone(px, pz, angle + (rand() - 0.5) * 0.3, 0.30 + rand() * 0.045,
-            width * (0.9 + 0.18 * rand()), 0.048 + rand() * 0.024, true);
+          flag(px, pz, angle + (rand() - 0.5) * 0.3, 0.30 + rand() * 0.045,
+            width * (0.9 + 0.18 * rand()), 0.030 + rand() * 0.016);
         }
       }
       next -= length;
@@ -70,7 +92,7 @@ export function createStoneGeometry(trails, ground, shoreZ, lowPower) {
       const px = x + 4.5 * (rand() - 0.5);
       const pz = shoreZ(px) + tide + 0.8 * (rand() - 0.5);
       const size = 0.045 + Math.pow(rand(), 3) * 0.16;
-      stone(px, pz, rand() * Math.PI, size, size * 0.72, size * 0.47, false);
+      shingle(px, pz, rand() * Math.PI, size, size * 0.72, size * 0.47);
     }
   }
 

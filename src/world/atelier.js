@@ -97,7 +97,8 @@ export function dressAtelier({ group, box, cedar, dark, plaster, tile, paper, br
     box(.165, 2.52, .17, dark, s * .964, 1.24, 3.46);
     // Glowing ribbed chōchin tucked under the porch cross beam.
     const x = s * 2.48;
-    box(.024, .65, .024, dark, x, 2.98, 4.36);
+    const hung = yAt(x) - .06;
+    box(.024, hung - 2.65, .024, dark, x, (hung + 2.65) / 2, 4.36);
     part(new THREE.SphereGeometry(.18, 14, 10).scale(1, 1.58, 1), paper, x, 2.46, 4.36);
     for (const y of [2.19, 2.73]) part(new THREE.CylinderGeometry(.099, .099, .052, 10), dark, x, y, 4.36);
     for (const dy of [-.13, 0, .13]) {
